@@ -30,11 +30,16 @@ export function isTradingDay(d: Date): boolean {
   return dow !== 5 && dow !== 6;
 }
 
+// MSX's internal API is undocumented and untyped; callers read the fields they need
+// and validate them (num/int/priceRowIssue). This alias marks that boundary in one place.
+// deno-lint-ignore no-explicit-any
+export type MsxJson = any;
+
 // MSX responses come double-encoded: {"d":"<json string>"}, history adds a
 // "|asc|0" tail after the real JSON, hence the slice-to-last-brace. Retries with
 // backoff before a transient blip (a dropped connection, MSX momentarily slow)
 // counts as a real problem — only a failure that survives every attempt is thrown.
-export async function msxPost(method: string, sHiddens: string, attempts = 3): Promise<any> {
+export async function msxPost(method: string, sHiddens: string, attempts = 3): Promise<MsxJson> {
   let lastErr: Error = new Error("unreachable");
   for (let i = 0; i < attempts; i++) {
     try {
@@ -55,18 +60,18 @@ export async function msxPost(method: string, sHiddens: string, attempts = 3): P
 }
 
 // today's/this month's market watch for one market segment (GetPageData)
-export async function fetchMarketWatch(market: number): Promise<any> {
+export async function fetchMarketWatch(market: number): Promise<MsxJson> {
   const data = await msxPost("GetPageData", `${market}||false||||0`);
   if (data.Status !== "Success") throw new Error(`GetPageData market ${market}: ${data.Status}`);
   return data;
 }
 
 // one specific past day's history for one market segment (GetPageDataHistory)
-export function fetchHistoryDay(market: number, date: string): Promise<any> {
+export function fetchHistoryDay(market: number, date: string): Promise<MsxJson> {
   return msxPost("GetPageDataHistory", `8|${market}|${date}|${date}`);
 }
 
 // last calendar month's history for one market segment — used for sector data
-export function fetchMonthHistory(market: number): Promise<any> {
+export function fetchMonthHistory(market: number): Promise<MsxJson> {
   return msxPost("GetPageDataHistory", `1M|${market}||`);
 }

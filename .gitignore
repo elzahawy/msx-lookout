@@ -1,5 +1,4 @@
 .env
-.env.example
 node_modules/
 *.log
 *.xlsx
@@ -9,3 +8,12 @@ src-tauri/target/
 src-tauri/*.key
 src-tauri/*.key.pub
 supabase/.temp/
+
+# Python (services/analytics)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env.*
+!.env.example

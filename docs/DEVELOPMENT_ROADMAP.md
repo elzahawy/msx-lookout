@@ -10,14 +10,18 @@ Phases run strictly in order. A phase is complete only when its acceptance crite
 Deliverables: `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, this roadmap. No code changes.
 
 ## Phase 1 — Application foundation
-- Add an import map (`deno.json` `imports`), fix the 16 lint findings, and adopt `deno fmt`. The formatting is its own mechanical commit inside the phase.
-- `.env.example` documenting every variable (audit §2); local dev with `supabase start`.
-- Put the pg_cron schedules in a migration (O2) and create the `backups` bucket by migration (O3).
-- Fix the ingest correctness issues C1–C3, with tests.
-- Python FastAPI service skeleton (`services/analytics/`): config via environment, structured JSON logging with request IDs, an error envelope, `/api/v1`, and `/health` plus `/ready` (the latter checks DB connectivity). pytest and ruff, plus a CI job.
-- A `health` action for the existing app function.
-- **Prerequisite:** Q6 (hosting). Without it, the service runs locally and in CI only.
-- **Accept:** existing tests pass; new service starts; `/ready` reports DB connectivity; no secrets committed.
+**Done:**
+- Updater now points at `elzahawy/msx-lookout` (O1, test added).
+- Lint is clean and enforced in CI. Inline `npm:`/`jsr:` specifiers are kept on purpose (see `deno.json`), and the `jsr:@std/encoding` import is now pinned.
+- Ingest fixes C1 (per-day probe instead of a capped scan), C2 (a duplicate circular no longer sinks the batch) and C3 (REST errors checked), with tests.
+- `.env.example` files; `health` action on the public API; Python FastAPI service in `services/analytics/` with environment-based config, JSON logging with request IDs and redaction, a single error format, `/api/v1/health` and `/api/v1/ready` (DB probe), 25 pytest tests, ruff, and a CI job.
+- `docs/DEVELOPMENT.md`.
+
+**Deferred:**
+- **O2, pg_cron schedules into a migration.** The real schedules live only in the dashboard. Writing guessed ones would overwrite production on deploy. Needs the `cron.job` export (see DEVELOPMENT.md).
+- **O3, backups bucket by migration.** Moved to Phase 2's storage-policy work.
+- **Reformatting the older TypeScript files.** Planned as a standalone, behaviour-free commit.
+- **Live DB check for `/ready`.** Proven against mocks and against the real Supabase endpoint (a bad key gets a clean 401 error). A successful live check needs the owner's service key in a local `.env`.
 
 ## Phase 2 — Authentication and security
 - Supabase Auth: sign-up, email verification, login/logout, password reset, TOTP MFA.

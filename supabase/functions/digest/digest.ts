@@ -1,7 +1,7 @@
 // daily digest email: market summary + top gainers/losers + Excel snapshot attachment
 // sent after each successful ingestion (chained from the ingest function)
 
-import { encodeBase64 } from "jsr:@std/encoding/base64";
+import { encodeBase64 } from "jsr:@std/encoding@^1.0.11/base64";
 import { generateExcel } from "./excel.ts";
 import { isCadenceDue } from "./cadence.ts";
 import { C, emailShell, resolveSavedRecipient, sendEmail } from "./email.ts";

@@ -2,7 +2,7 @@
 // gated on MSX daily RSS (no item = holiday/delay -> skip, alert Settings email)
 import { fetchMarketWatch, fetchHistoryDay, int, isTradingDay, MARKETS, MSX_BASE, num, UA } from "./msx-client.ts";
 import { isCadenceDue } from "./cadence.ts";
-import { priceRowIssue, shouldFireAlert } from "./rules.ts";
+import { isUniqueViolation, priceRowIssue, recentTradingDays, shouldFireAlert } from "./rules.ts";
 import { type DividendRow, fetchDividends } from "./stockanalysis.ts";
 import { C, emailShell, resolveSavedRecipient, sendEmail } from "./email.ts";
 
@@ -28,6 +28,13 @@ function muscatToday(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Muscat" });
 }
 
+// parse a Supabase REST response, failing loudly with the status instead of a confusing
+// JSON error when PostgREST returns an error body
+async function sbJson(res: Response, what: string) {
+  if (!res.ok) throw new Error(`${what}: HTTP ${res.status} ${await res.text()}`);
+  return await res.json();
+}
+
 type AppSettings = {
   price_update_freq: string;
   last_price_ingest_at: string | null;
@@ -44,7 +51,7 @@ async function getAppSettings(): Promise<AppSettings> {
     `${SB_URL}/rest/v1/app_settings?id=eq.1&select=price_update_freq,last_price_ingest_at,price_ingest_fail_streak,dividends_update_freq,last_dividends_update_at,notify_failures,email_master_enabled,digest_email`,
     { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } },
   );
-  const [row] = await res.json();
+  const [row] = await sbJson(res, "read app_settings");
   return row ?? {
     price_update_freq: "daily",
     last_price_ingest_at: null,
@@ -131,7 +138,7 @@ async function activeCompanyCount(): Promise<number> {
   const res = await fetch(`${SB_URL}/rest/v1/companies?active=eq.true&select=ticker`, {
     headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
   });
-  return (await res.json()).length;
+  return (await sbJson(res, "count companies")).length;
 }
 
 // tracks how many *consecutive* runs ended with real problems, so the ops email can
@@ -160,7 +167,7 @@ async function haveDate(date: string): Promise<boolean> {
     `${SB_URL}/rest/v1/stock_prices?date=eq.${date}&source=eq.msx&period_type=eq.daily&select=ticker&limit=1`,
     { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } },
   );
-  return (await res.json()).length > 0;
+  return (await sbJson(res, `check ${date}`)).length > 0;
 }
 
 // calendar days since our newest MSX row; null if the table is empty
@@ -169,7 +176,7 @@ async function daysSinceLatestMsx(today: string): Promise<number | null> {
     `${SB_URL}/rest/v1/stock_prices?source=eq.msx&period_type=eq.daily&select=date&order=date.desc&limit=1`,
     { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } },
   );
-  const [row] = await res.json();
+  const [row] = await sbJson(res, "latest msx date");
   if (!row) return null;
   return Math.floor((Date.parse(today) - Date.parse(row.date)) / 86400000);
 }
@@ -257,21 +264,13 @@ async function upsertPrices(rows: PriceRow[]) {
   if (!res.ok) throw new Error(`price upsert: HTTP ${res.status} ${await res.text()}`);
 }
 
-// which of the last 7 weekdays (excl. today) have no rows yet
+// which of the last 7 weekdays (excl. today) have no rows yet. One cheap `limit=1`
+// probe per candidate day: correct no matter how many tickers trade, unlike scanning
+// a capped page of price rows (which silently truncated once the table grew).
 async function missingDays(today: string): Promise<string[]> {
-  const from = new Date(today + "T00:00:00Z");
-  from.setUTCDate(from.getUTCDate() - 7);
-  const fromIso = from.toISOString().slice(0, 10);
-  const res = await fetch(`${SB_URL}/rest/v1/stock_prices?date=gte.${fromIso}&source=eq.msx&select=date&limit=1000`, {
-    headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
-  });
-  const have = new Set((await res.json()).map((r: { date: string }) => r.date));
   const out: string[] = [];
-  for (let d = new Date(from); ; d.setUTCDate(d.getUTCDate() + 1)) {
-    const iso = d.toISOString().slice(0, 10);
-    if (iso >= today) break;
-    if (!isTradingDay(d)) continue; // MSX weekend
-    if (!have.has(iso)) out.push(iso);
+  for (const day of recentTradingDays(today, 7)) {
+    if (!(await haveDate(day))) out.push(day);
   }
   return out;
 }
@@ -317,19 +316,27 @@ async function ingestCirculars(): Promise<number> {
     const ticker = companies.find((c) => nt.includes(norm(c.name_en)))?.ticker ?? null;
     actions.push({ ticker, date, type, details: { title, link } });
   }
-  if (actions.length === 0) return 0;
-  const ins = await fetch(`${SB_URL}/rest/v1/corporate_actions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: SB_KEY,
-      Authorization: `Bearer ${SB_KEY}`,
-      Prefer: "return=minimal",
-    },
-    body: JSON.stringify(actions),
-  });
-  if (!ins.ok) throw new Error(`corporate_actions insert: HTTP ${ins.status} ${await ins.text()}`);
-  return actions.length;
+  // One row per request: the dedupe set above only covers the newest 1,000 links, so an
+  // older duplicate can still arrive. The unique index on the link rejects it (409/23505),
+  // which means "already stored" and must not sink the rest of the batch.
+  let inserted = 0;
+  for (const action of actions) {
+    const ins = await fetch(`${SB_URL}/rest/v1/corporate_actions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SB_KEY,
+        Authorization: `Bearer ${SB_KEY}`,
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify(action),
+    });
+    if (ins.ok) { inserted++; continue; }
+    const text = await ins.text();
+    if (isUniqueViolation(ins.status, text)) continue;
+    throw new Error(`corporate_actions insert: HTTP ${ins.status} ${text}`);
+  }
+  return inserted;
 }
 
 // end-of-day price alerts: fire once when the latest close crosses a threshold, then deactivate

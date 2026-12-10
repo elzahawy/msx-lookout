@@ -25,3 +25,10 @@ Deno.test("every value that lands in a REST URL goes through a checker", () => {
     }
   }
 });
+
+Deno.test("health action exists and returns only non-private status fields", () => {
+  const m = src.match(/case "health": \{([\s\S]*?)\n {4}\}/);
+  assert(m, "health action missing");
+  assert(m[1].includes('status: "ok"'));
+  assert(!/digest_email|app_settings|watchlist/.test(m[1]), "health must not read private tables");
+});

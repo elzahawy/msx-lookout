@@ -97,7 +97,7 @@ console.log(`backfill ${from} -> ${to}`);
 let tradingDays = 0, closedDays = 0, totalRows = 0;
 const failed: string[] = [];
 
-for (let d = new Date(from + "T00:00:00Z"); iso(d) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
+for (const d = new Date(from + "T00:00:00Z"); iso(d) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
   if (!isTradingDay(d)) continue; // MSX weekend: Fri, Sat
   const date = iso(d);
   try {

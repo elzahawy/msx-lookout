@@ -28,6 +28,9 @@ jobs:
       - name: Type-check every entry point
         run: deno task check
 
+      - name: Lint
+        run: deno task lint
+
       - name: Run unit tests
         run: deno task test
 

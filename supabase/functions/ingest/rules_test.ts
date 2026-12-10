@@ -1,5 +1,5 @@
-import { assertEquals } from "jsr:@std/assert@1";
-import { priceRowIssue, shouldFireAlert } from "./rules.ts";
+import { assertEquals, assertThrows } from "jsr:@std/assert@1";
+import { isUniqueViolation, priceRowIssue, recentTradingDays, shouldFireAlert } from "./rules.ts";
 
 Deno.test("priceRowIssue: accepts a normal row", () => {
   assertEquals(priceRowIssue({ symbol: "BKMB", close: 1.4, prevClose: 1.38, high: 1.41, low: 1.37 }), null);
@@ -46,4 +46,23 @@ Deno.test("shouldFireAlert: 'above' fires at or over the threshold", () => {
 Deno.test("shouldFireAlert: unknown condition does not fire", () => {
   assertEquals(shouldFireAlert("sideways", 1.4, 1.5), false);
   assertEquals(shouldFireAlert("", 1.4, 1.0), false);
+});
+
+Deno.test("recentTradingDays: skips the Fri/Sat weekend and excludes today", () => {
+  // 2026-12-10 is a Thursday; the 7 days before are Thu 3 .. Wed 9, minus Fri 4 / Sat 5
+  assertEquals(recentTradingDays("2026-12-10"), ["2026-12-03", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09"]);
+});
+
+Deno.test("recentTradingDays: crosses a month boundary, oldest first", () => {
+  assertEquals(recentTradingDays("2026-12-02", 4), ["2026-11-29", "2026-11-30", "2026-12-01"]);
+});
+
+Deno.test("recentTradingDays: rejects an unparseable date instead of returning garbage", () => {
+  assertThrows(() => recentTradingDays("not-a-date"));
+});
+
+Deno.test("isUniqueViolation: only a 409 carrying Postgres 23505 counts as a duplicate", () => {
+  assertEquals(isUniqueViolation(409, '{"code":"23505","message":"duplicate key value"}'), true);
+  assertEquals(isUniqueViolation(409, '{"code":"23503","message":"foreign key"}'), false);
+  assertEquals(isUniqueViolation(400, '{"code":"23505"}'), false);
 });

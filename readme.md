@@ -1,6 +1,8 @@
 # MSX Lookout
 
-Track Muscat Stock Exchange (MSX) prices on your machine: watchlist, charts, alerts, daily digests. Read the market without an account; change shared data or kick ingest with an operator key in Settings.
+Track Muscat Stock Exchange (MSX) prices on your machine: watchlist, charts, alerts, daily digests. No account needed.
+
+> **Heads-up:** there is no login yet. Anyone who has the API URL can read *and change* the shared watchlist, alerts and settings (including the digest email address). User accounts arrive in MAX Phase 2 ([roadmap](docs/DEVELOPMENT_ROADMAP.md)).
 
 Tauri (Windows) · static web client · Supabase
 
@@ -11,8 +13,6 @@ Tauri (Windows) · static web client · Supabase
 Grab the latest Windows build from Releases. The desktop app checks GitHub for updates and can pull a newer build when one is out, so you are not stuck on whatever version this README was written against.
 
 Install or run it. Same UI as the static page (`web/index.html`); browse prices and charts with no login.
-
-Optional: open Settings, drop in your operator key (same as the server ingest secret) if you want to edit the shared watchlist, email prefs, or trigger updates.
 
 That's it.
 
@@ -47,3 +47,7 @@ MSX down? Last confirmed price stays visible with a timestamp. Offline mode keep
 Until an installer is on Releases, `cargo tauri dev` opens the window. Expect rough edges; open an issue if something snaps.
 
 Works today. Open an issue if you want something fixed and you are not sending the change yourself. Open a PR when you already have a specific fix, and say what you changed.
+
+## Development
+
+Setup, checks, environment variables and deployment: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The project is growing into **MAX — Market Analysis eXpert**. Read [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md). The new Python analytics service lives in [services/analytics](services/analytics/README.md).

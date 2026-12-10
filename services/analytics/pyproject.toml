@@ -1,0 +1,20 @@
+[project]
+name = "max-analytics"
+version = "0.1.0"
+description = "MAX analytics service: quantitative analysis, signals, paper trading and AI"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["B008"]  # FastAPI's Depends() in argument defaults is the framework idiom
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]  # pytest asserts; deliberately fake credentials in fixtures

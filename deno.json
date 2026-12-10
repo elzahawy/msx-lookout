@@ -2,11 +2,21 @@
   "compilerOptions": {
     "lib": ["deno.window"]
   },
+  "lint": {
+    "exclude": ["services/", "src-tauri/", "web/"],
+    "rules": {
+      // Edge Functions are bundled per function by `supabase functions deploy`, which does not
+      // read this root deno.json. Inline, versioned npm:/jsr: specifiers are what keep local
+      // checks and the deployed bundle resolving the same dependency, so the prefix rule is off.
+      "exclude": ["no-import-prefix"]
+    }
+  },
   "tasks": {
     "dev": "deno run --allow-net --allow-read jsr:@std/http/file-server web",
     "check": "deno check seed.ts backfill.ts excel.ts msx-client.ts cadence.ts stockanalysis.ts email.ts supabase/functions/app/app.ts supabase/functions/digest/digest.ts supabase/functions/ingest/ingest.ts supabase/functions/refresh/refresh.ts supabase/functions/backup/backup.ts",
+    "lint": "deno lint",
     "seed": "deno run --allow-net --allow-env --env-file=.env seed.ts",
     "backfill": "deno run --allow-net --allow-env --env-file=.env backfill.ts",
-    "test": "deno test --allow-env --allow-read msx-client_test.ts cadence_test.ts stockanalysis_test.ts supabase/functions/ingest/rules_test.ts email_test.ts web_invariants_test.ts app_invariants_test.ts"
+    "test": "deno test --allow-env --allow-read msx-client_test.ts cadence_test.ts stockanalysis_test.ts supabase/functions/ingest/rules_test.ts email_test.ts web_invariants_test.ts app_invariants_test.ts desktop_config_test.ts"
   }
 }

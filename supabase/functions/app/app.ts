@@ -288,6 +288,12 @@ async function handleData(p: Record<string, string>) {
     }
     case "companies":
       return await rest("companies?select=ticker,name_en&active=eq.true&order=name_en");
+    // liveness + database reachability for monitors and the analytics service. A DB failure
+    // throws and comes back as the usual 500 error envelope; nothing private is returned.
+    case "health": {
+      const [latest] = await rest("stock_prices?source=eq.msx&period_type=eq.daily&select=date&order=date.desc&limit=1");
+      return { status: "ok", db: "ok", latest_msx_date: latest?.date ?? null, checked_at: new Date().toISOString() };
+    }
     case "get_settings":
       return (await rest("app_settings?id=eq.1"))[0] ?? null;
     case "save_settings": {
