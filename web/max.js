@@ -50,14 +50,14 @@
     }
   }
 
-  async function call(path, body) {
+  async function call(path, body, method) {
     const headers = {};
     const token = sessionStorage.getItem(TOKEN);
     if (token) headers.Authorization = 'Bearer ' + token;
     if (body) headers['Content-Type'] = 'application/json';
     let res;
     try {
-      res = await fetch(BASE + path, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) });
+      res = await fetch(BASE + path, { method: method || (body ? 'POST' : 'GET'), headers, body: body && JSON.stringify(body) });
     } catch {
       throw new ApiError(0, 'MAX is not answering. Is it still running on this PC?');
     }
@@ -227,6 +227,12 @@
     }
     const id = newView(
       ...heading('Markets'),
+      el(
+        'div',
+        { class: 'max-links' },
+        el('button', { class: 'btn-pill', type: 'button', text: 'Ask MAX', onclick: () => renderChat() }),
+        el('button', { class: 'btn-inline', type: 'button', text: 'My journal', onclick: renderJournal }),
+      ),
       el('div', { class: 'cmd-search' }, search),
       tabs,
       list,
@@ -235,7 +241,7 @@
       el(
         'div',
         { class: 'footer-line' },
-        el('span', { text: 'Trading signals and the AI assistant are not built yet' }),
+        el('span', { text: 'Trading signals are not built yet' }),
         el('button', { class: 'text-btn', type: 'button', text: 'Sign out', onclick: signOut }),
       ),
     );
@@ -304,6 +310,12 @@
       el('h2', { class: 'max-title', text: i.name }),
       el('div', { class: 'hero-row' }, value, el('div', { class: 'hero-meta', text: i.currency })),
       facts,
+      el('button', {
+        class: 'btn-inline max-ask',
+        type: 'button',
+        text: 'Ask MAX about this',
+        onclick: () => renderChat(null, 'Explain the current situation of ' + i.name + ' (' + i.symbol + ') in simple words.'),
+      }),
       warnings,
       tabs,
       chartBox,
@@ -441,6 +453,239 @@
     const s = kcThemeStyles();
     if (flat) s.candle.type = 'area';
     return s;
+  }
+
+  // ---------- assistant ----------
+  // Shows the model's text: paragraphs, "- " bullets and **bold**. Everything else stays plain text.
+  function rich(text) {
+    const inline = (s) => s.split(/\*\*(.+?)\*\*/g).map((part, k) => (k % 2 ? el('b', { text: part }) : part));
+    const out = el('div', { class: 'max-text', dir: 'auto' });
+    let list = null;
+    for (const line of text.split('\n')) {
+      const bullet = line.match(/^\s*[-*•]\s+(.*)/);
+      if (bullet) {
+        if (!list) out.append((list = el('ul', { class: 'max-points' })));
+        list.append(el('li', {}, ...inline(bullet[1])));
+      } else {
+        list = null;
+        if (line.trim()) out.append(el('p', {}, ...inline(line.replace(/^#+\s*/, ''))));
+      }
+    }
+    return out;
+  }
+
+  // What a lookup was based on, in one line
+  function evidenceLine(e) {
+    const d = e.data;
+    const at = d.price_at || d.last_bar_closed_at || d.summary?.last_bar;
+    const bits = [d.source && 'source: ' + d.source, at && 'data from ' + when(at), d.status === 'stale' && 'OUT OF DATE', d.result && '= ' + d.result];
+    return el('li', {}, el('b', { text: e.id + ' ' }), [e.title, ...bits.filter(Boolean)].join(' · '));
+  }
+
+  function answerNode(m, question) {
+    const box = el('div', { class: 'max-answer' });
+    if (m.status === 'failed') {
+      box.append(el('p', { class: 'max-warn', text: m.text }));
+      return box;
+    }
+    box.append(rich(m.text));
+    const c = m.check;
+    if (c.unverified?.length) {
+      box.append(el('p', { class: 'max-warn', text: 'Not found in the data, so don\'t rely on: ' + c.unverified.join(', ') }));
+    }
+    if (c.bad_references?.length) {
+      box.append(el('p', { class: 'max-warn', text: 'This answer names sources that don\'t exist: ' + c.bad_references.join(', ') }));
+    }
+    const stale = m.evidence.some((e) => e.data.status === 'stale');
+    if (stale) box.append(el('p', { class: 'max-warn', text: 'Some of the prices behind this answer are out of date.' }));
+    if (m.evidence.length) {
+      const checked = c.numbers && !c.unverified.length ? ' · its numbers were found in the data' : '';
+      box.append(
+        el('details', { class: 'max-sources' }, el('summary', { text: 'Based on ' + m.evidence.length + ' lookup(s)' + checked }), el('ul', { class: 'max-points' }, ...m.evidence.map(evidenceLine))),
+      );
+    }
+    const save = el('button', { class: 'btn-inline', type: 'button', text: 'Save to journal' });
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        const symbols = new Set(m.evidence.map((e) => e.data.symbol).filter(Boolean));
+        await call('/journal', {
+          title: question.trim().slice(0, 120) || 'Answer from MAX',
+          body: m.text.slice(0, 10000),
+          symbol: symbols.size === 1 ? [...symbols][0] : null,
+          message_id: m.id,
+        });
+        save.textContent = 'Saved';
+      } catch (e) {
+        save.disabled = false;
+        failed(e, (t) => (save.textContent = t));
+      }
+    });
+    box.append(save);
+    return box;
+  }
+
+  async function renderChat(conversationId, draft) {
+    window.scrollTo(0, 0);
+    let conversation = conversationId || null;
+    const thread = el('div');
+    const past = el('div', { class: 'max-list' });
+    const info = el('p', { class: 'mut', text: 'Checking the assistant…' });
+    const input = el('textarea', { rows: '3', maxlength: '2000', placeholder: 'For example: how is Bitcoin doing this week?', 'aria-label': 'Your question', dir: 'auto' });
+    input.value = draft || '';
+    const send = el('button', { class: 'btn-pill', type: 'submit', text: 'Ask' });
+    send.disabled = true;
+    const ask = el('form', { class: 'max-chat' }, input, send);
+    const id = newView(
+      el('button', { class: 'btn-inline', type: 'button', text: '← All markets', onclick: renderMarkets }),
+      el('h2', { class: 'max-title max-gap', text: 'Ask MAX' }),
+      info,
+      thread,
+      ask,
+      el('p', {
+        class: 'mut',
+        text: 'Your question, this conversation and the data MAX looks up for it are sent to Anthropic, the AI company. That can include your watchlist and journal. MAX can be wrong. It explains; it does not give financial advice.',
+      }),
+      el('div', { class: 'kicker max-gap', text: 'Earlier conversations' }),
+      past,
+    );
+    const addQuestion = (text) => thread.append(el('p', { class: 'max-question', dir: 'auto', text }));
+    const left = (n) => (info.textContent = n + ' question(s) left today.');
+    let remaining = 0;
+
+    ask.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const question = input.value.trim();
+      if (!question || send.disabled) return;
+      send.disabled = true;
+      addQuestion(question);
+      const waiting = el('p', { class: 'mut', role: 'status', text: 'Looking things up. This can take a minute…' });
+      thread.append(waiting);
+      input.value = '';
+      try {
+        const r = await call('/assistant/ask', { question, conversation_id: conversation });
+        if (id !== viewId) return;
+        conversation = r.conversation_id;
+        waiting.replaceWith(answerNode(r.answer, question));
+        left((remaining = Math.max(0, remaining - 1)));
+        loadPast();
+      } catch (e) {
+        if (id !== viewId) return;
+        failed(e, (m) => {
+          waiting.replaceWith(el('p', { class: 'max-warn', text: m }));
+          input.value = question;
+        });
+      }
+      send.disabled = false;
+    });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        ask.requestSubmit();
+      }
+    });
+
+    async function loadPast() {
+      const items = await call('/assistant/conversations');
+      if (id !== viewId) return;
+      past.replaceChildren(
+        ...items.map((c) => {
+          const remove = el('button', { class: 'text-btn', type: 'button', text: 'Delete' });
+          remove.addEventListener('click', async () => {
+            if (!confirm('Delete this conversation?')) return;
+            try {
+              await call('/assistant/conversations/' + c.id, null, 'DELETE');
+              if (c.id === conversation) renderChat();
+              else await loadPast();
+            } catch (e) {
+              failed(e, (m) => (remove.textContent = m));
+            }
+          });
+          return el(
+            'div',
+            { class: 'max-row' },
+            el('button', { class: 'main max-open', type: 'button', onclick: () => renderChat(c.id) }, el('b', { text: c.title }), el('span', { class: 'mut', text: when(c.updated_at) })),
+            remove,
+          );
+        }),
+      );
+      if (!items.length) past.append(el('p', { class: 'mut', text: 'None yet.' }));
+    }
+
+    try {
+      const status = await call('/assistant/status');
+      if (id !== viewId) return;
+      remaining = status.questions_left_today;
+      if (status.available) {
+        left(remaining);
+        send.disabled = false;
+      } else {
+        info.className = 'max-warn';
+        info.textContent = 'The assistant is not switched on yet: it ' + status.problem + '. Add the key to services/analytics/.env and restart MAX.';
+      }
+      if (conversation) {
+        const c = await call('/assistant/conversations/' + conversation);
+        if (id !== viewId) return;
+        let question = '';
+        for (const m of c.messages) {
+          if (m.role === 'user') addQuestion((question = m.text));
+          else thread.append(answerNode(m, question));
+        }
+      }
+      await loadPast();
+    } catch (e) {
+      if (id === viewId) failed(e, (m) => (info.textContent = m));
+    }
+  }
+
+  // ---------- journal ----------
+  async function renderJournal() {
+    window.scrollTo(0, 0);
+    const list = el('div', { class: 'max-list' });
+    const title = el('input', { placeholder: 'Title', maxlength: '120', required: '', 'aria-label': 'Title', dir: 'auto' });
+    const body = el('textarea', { rows: '4', maxlength: '10000', required: '', placeholder: 'What did you decide, and why? What would change your mind?', 'aria-label': 'Note', dir: 'auto' });
+    const msg = el('p', { class: 'max-msg', role: 'status' });
+    const add = el('form', { class: 'max-chat' }, title, body, msg, el('button', { class: 'btn-pill', type: 'submit', text: 'Add note' }));
+    const id = newView(
+      el('button', { class: 'btn-inline', type: 'button', text: '← All markets', onclick: renderMarkets }),
+      el('h2', { class: 'max-title max-gap', text: 'My journal' }),
+      el('p', { class: 'mut', text: 'Your decisions and the answers you saved. Only your account can read it.' }),
+      add,
+      list,
+    );
+    async function load() {
+      const items = await call('/journal');
+      if (id !== viewId) return;
+      list.replaceChildren(
+        ...items.map((j) => {
+          const remove = el('button', { class: 'text-btn', type: 'button', text: 'Delete' });
+          remove.addEventListener('click', async () => {
+            if (!confirm('Delete this note?')) return;
+            try {
+              await call('/journal/' + j.id, null, 'DELETE');
+              await load();
+            } catch (e) {
+              failed(e, (m) => (remove.textContent = m));
+            }
+          });
+          const about = [when(j.created_at), j.symbol, j.message_id && 'answer from MAX; its prices are from that time'].filter(Boolean).join(' · ');
+          return el('div', { class: 'max-note' }, el('b', { text: j.title, dir: 'auto' }), el('span', { class: 'mut', text: about }), rich(j.body), remove);
+        }),
+      );
+      if (!items.length) list.append(el('p', { class: 'mut', text: 'Nothing here yet.' }));
+    }
+    add.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      msg.textContent = '';
+      try {
+        await call('/journal', { title: title.value, body: body.value });
+        title.value = body.value = '';
+        await load();
+      } catch (e) {
+        failed(e, (m) => (msg.textContent = m));
+      }
+    });
+    await load().catch((e) => id === viewId && failed(e, (m) => (msg.textContent = m)));
   }
 
   // ---------- start ----------

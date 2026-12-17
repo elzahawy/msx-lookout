@@ -47,7 +47,9 @@ Status key: **Mitigated** (control in place and tested) · **Partial** (control 
 | T14 | Repudiation | User denies an action | Append-only audit log with request IDs | Mitigated |
 | T15 | Tampering | Forged webhook alerts / replays | Per-user secret URL, timestamp window, idempotency keys (Phase 4) | Open: Phase 4 |
 | T16 | Tampering | Malicious or wrong market data from a provider | Validation, source and timestamp on every record, invalid bars rejected, stale data flagged, wrong-instrument answers refused | Mitigated; a plausible but wrong price from a source is still possible |
-| T17 | Tampering | LLM invents prices or indicator values | Numbers come only from computed data; grounding check on AI output (Phase 6) | Open: Phase 6 |
+| T17 | Tampering | LLM invents prices or indicator values | The model gets its figures from read-only lookups; every number in an answer is compared with them and unmatched ones are flagged | Partly mitigated: a real number used in the wrong place isn't caught |
+| T17a | Tampering | Instructions hidden in announcements, notes or questions steer the assistant | All its tools are read-only and limited to the signed-in user; outside text arrives only as data; answers are shown as plain text without links | Mitigated for actions; misleading wording is still possible |
+| T17b | Info disclosure / cost | AI key leaks or is overused | Key only in the service's `.env`, sent only to api.anthropic.com, never in errors or logs; daily limit per user | Mitigated; a spend limit at the provider is recommended |
 | T18 | Elevation | Autopilot changes its own risk limits | Limits writable only through user-authenticated API; autopilot has no write path (Phase 9) | Open: Phase 9 |
 | T19 | Financial harm | Paper trading mistaken for real trading | No broker code path exists; all simulated values labelled (Phases 8–13) | Mitigated by design; labelling Open until UI |
 | T20 | Supply chain | Vulnerable or compromised dependency | Pinned versions, `pip-audit` in CI, SHA-pinned GitHub Actions | Partial: no hash-pinned lockfile yet |

@@ -5,6 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import httpx
+import httpx2
 import pyotp
 import pytest
 from fastapi.testclient import TestClient
@@ -28,10 +29,10 @@ def make_settings(tmp: Path | None = None, **overrides: object) -> Settings:
 class Harness:
     """A running app on a fresh SQLite file, plus helpers to drive real auth flows."""
 
-    def __init__(self, tmp: Path, providers: dict | None = None, **overrides: object) -> None:
+    def __init__(self, tmp: Path, providers: dict | None = None, llm: object = None, **overrides: object) -> None:
         self.settings = make_settings(tmp, **overrides)
         self.outbox = OutboxMailer(tmp / "outbox")
-        self.app = create_app(self.settings, mailer=self.outbox, providers=providers)
+        self.app = create_app(self.settings, mailer=self.outbox, providers=providers, llm=llm)  # type: ignore[arg-type]
         self.client = TestClient(self.app, raise_server_exceptions=False)
 
     def last_token(self, kind: str) -> str:
@@ -83,6 +84,7 @@ def _no_network(monkeypatch):
         raise AssertionError(f"test tried to reach {request.url.host}")
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", refuse)
 
 
 @pytest.fixture

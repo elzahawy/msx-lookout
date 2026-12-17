@@ -53,7 +53,8 @@ Deliverables: `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, this roadmap. No code chang
 - Tests against independently computed reference values (published worked examples or a reference library) and edge cases: NaN, short series, zero ranges, gaps.
 - A structured per-instrument analysis object (schema in `docs/`).
 
-## Phase 6 — MAX AI engine
+## Phase 6 — MAX AI engine *(built; waiting for an API key to test it live)*
+- How it works, setup and limits: [ASSISTANT.md](ASSISTANT.md).
 - An LLM provider abstraction with the key on the server only. Conversations, context retrieval from stored candles, indicators and news, RAG, and a decision journal.
 - Output schema with timestamps, sources, supporting and contradicting evidence, uncertainty, invalidation conditions, and a separation of verified data from inference.
 - Tests: stale or missing data leads to a refusal or caveat, never fabricated numbers.

@@ -11,3 +11,4 @@ argon2-cffi==25.1.0
 PyOTP==2.12.5
 cryptography==51.0.1
 tzdata==2026.6
+anthropic==2.22.0

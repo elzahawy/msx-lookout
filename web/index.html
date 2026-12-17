@@ -792,6 +792,15 @@
   #max-chart { height:420px; margin-bottom:12px; }
   .max-facts, .max-cases { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:18px 28px; margin:18px 0; }
   .max-fact b { display:block; font-size:16px; margin:3px 0; overflow-wrap:anywhere; }
+  .max-chat { display:flex; flex-direction:column; align-items:flex-start; gap:12px; margin:26px 0 14px; }
+  .max-chat textarea, .max-chat input { width:100%; box-sizing:border-box; padding:12px 14px; border:1px solid var(--border2); border-radius:12px; background:transparent; color:var(--text); font:inherit; font-size:15px; line-height:1.5; resize:vertical; }
+  .max-chat textarea:focus, .max-chat input:focus { outline:none; border-color:var(--accent); }
+  .max-question { margin:28px 0 0; font-weight:600; font-size:16px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .max-text { font-size:15px; line-height:1.6; overflow-wrap:anywhere; } .max-text p { margin:12px 0; }
+  .max-sources { margin:12px 0; font-size:13.5px; color:var(--muted); } .max-sources summary { cursor:pointer; }
+  .max-note { padding:20px 0; border-bottom:1px solid var(--border); } .max-note > b, .max-note > .mut { display:block; }
+  .max-open { background:none; border:0; padding:0; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+  .max-ask { margin-top:16px; }
   .max-points { margin:8px 0 0 18px; font-size:14px; line-height:1.5; color:var(--text2); }
   #max-root .btn-pill:focus-visible, #max-root button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 </style>

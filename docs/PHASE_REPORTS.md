@@ -75,6 +75,7 @@ One entry per phase, newest last. Each records what was verified, not just what 
 - **Known limits:** on the public website and in the desktop app the tab only explains how to start MAX
 
 ## Phase 5: Quantitative analysis engine
+- **Commit:** `9aae251`
 - **Status:** complete. Built before Phase 4 because the AI assistant (Phase 6) depends on it; the owner agreed.
 - **Delivered:**
   - averages, RSI, MACD, Bollinger, ATR, volatility, support/resistance, Fibonacci, trend, candlestick patterns, volume
@@ -88,3 +89,21 @@ One entry per phase, newest last. Each records what was verified, not just what 
 - **Known issues:**
   - The other indicators are tested against hand-made cases, not published examples
   - None of the rules is tested for profitability (Phase 11)
+
+## Phase 6: MAX AI engine
+- **Status:** built and tested with controlled responses. **Not verified with the real AI service**, because there is no API key yet.
+- **Delivered:**
+  - provider interface with a Claude implementation; key on the server only
+  - 8 read-only lookups, stored with each answer as its sources
+  - number check with one automatic correction, then a visible warning
+  - conversations, decision journal, daily limit per user
+  - "Ask MAX" and "My journal" screens in the MAX tab
+  - `ASSISTANT.md`
+- **Database changes:** 3 tables (migration `0003`)
+- **Tests:** pytest **211/211**, Deno 51/51, covering invented numbers, stale and missing data, refusals, service errors, key leaks, user isolation, limits and instructions hidden in data
+- **Security checks:** ruff security rules, `pip-audit` and the secrets scan pass
+- **Checked in Edge with a stand-in for the AI and live Bitcoin data (2026-12-17):** asking, sources, invented-number warning, service failure, saving to and deleting from the journal, reopening and deleting a conversation, phone width; HTML in an answer stayed plain text
+- **Known issues:**
+  - Answer quality, cost and speed are unknown until a key is set
+  - The check can't catch a real number used in the wrong place
+  - No news articles (Phase 12)

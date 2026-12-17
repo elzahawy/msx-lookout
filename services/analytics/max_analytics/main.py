@@ -14,6 +14,8 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 
 from . import __version__
+from .ai.assistant import Assistant
+from .ai.provider import LlmProvider, build_llm
 from .api.v1 import router as v1_router
 from .config import SERVICE_ROOT, Settings, get_settings
 from .db import Database, make_engine
@@ -40,6 +42,7 @@ def create_app(
     mailer: Mailer | None = None,
     run_migrations: bool = True,
     providers: dict[str, Provider] | None = None,
+    llm: LlmProvider | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -73,6 +76,7 @@ def create_app(
     app.state.settings = settings
     app.state.database = database
     app.state.market = market
+    app.state.assistant = Assistant(market, llm or build_llm(settings), settings.ai_questions_per_day)
     app.state.cipher = FieldCipher(settings.resolved_secret_key())
     app.state.mailer = mailer or make_mailer(settings)
     app.state.rate_limiter = RateLimiter()

@@ -70,6 +70,13 @@ class Settings(BaseSettings):
     # Made-up prices for demos and tests; refused in production.
     enable_simulated_data: bool = False
 
+    # AI assistant. Questions and the market data they need are sent to the AI provider, and
+    # each question costs money on the owner's account.
+    anthropic_api_key: SecretStr | None = None
+    ai_model: str = "claude-opus-5-5"
+    ai_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    ai_questions_per_day: int = Field(default=50, ge=1)  # per user
+
     # Background updates (prices, company announcements)
     scheduler_enabled: bool = False
     scheduler_interval_seconds: int = Field(default=300, ge=30)
