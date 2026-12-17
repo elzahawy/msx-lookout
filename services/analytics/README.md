@@ -1,37 +1,48 @@
-# MAX analytics service
+# MAX service
 
-Python service for MAX's quantitative analysis, signals, paper trading and AI. These are built phase by phase; see [the roadmap](../../docs/DEVELOPMENT_ROADMAP.md). For now it is a foundation only: config, logging, error handling, a versioned API and health checks. It runs **locally only**; hosting hasn't been chosen yet.
+The local backend for **MAX — Market Analysis eXpert**. It runs on your PC with SQLite and needs no cloud account. Features are added phase by phase; see [the roadmap](../../docs/DEVELOPMENT_ROADMAP.md). Security design: [SECURITY.md](../../docs/SECURITY.md).
 
-## Run it
+## First run (Windows)
 
 ```powershell
 cd services/analytics
 py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
-copy .env.example .env        # optional: fill in Supabase URL + key for /ready
-.venv\Scripts\python -m uvicorn max_analytics.main:app --reload --port 8100
+copy .env.example .env
+.venv\Scripts\python -m max_analytics.cli create-admin you@example.com     # prompts for a password
+.venv\Scripts\python -m uvicorn max_analytics.main:create_default_app --factory --port 8100
 ```
 
-On macOS or Linux, use `python3 -m venv .venv` and `.venv/bin/...`.
+- The database (`data/max.db`) is created and migrated automatically.
+- In development, emails (verification, password reset) are written to `data/outbox/*.json` instead of being sent. Open the newest file to get the link.
+- API docs: http://127.0.0.1:8100/docs (disabled when `MAX_APP_ENV=production`).
 
-Open http://127.0.0.1:8100/docs for interactive API docs. They are disabled when `MAX_APP_ENV=production`.
+## Operator commands
 
-## Endpoints
+| Command | What it does |
+|---|---|
+| `python -m max_analytics.cli migrate` | Bring the database to the latest schema |
+| `python -m max_analytics.cli create-admin EMAIL [--password-stdin]` | Create (or promote) a verified admin account |
+| `python -m max_analytics.cli backup [--out PATH]` | Consistent online backup of the SQLite database, integrity-checked |
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/api/v1/health` | Liveness. Always 200 while the process is up; touches no dependency |
-| GET | `/api/v1/ready` | Readiness. 200 if the database answers, otherwise 503 with `checks.database.status` = `error` or `not_configured` |
+## API (v1)
+
+| Area | Endpoints |
+|---|---|
+| Health | `GET /api/v1/health`, `GET /api/v1/ready` |
+| Auth | `POST /auth/register`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/login`, `/auth/login/mfa`, `/auth/logout`, `/auth/logout-all`, `/auth/password/forgot`, `/auth/password/reset`, `/auth/password/change`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable`; `GET/DELETE /auth/sessions` |
+| Me | `GET /me`; `GET/PATCH /me/settings`; `GET/POST/DELETE /me/watchlist`; `GET/POST/DELETE /me/alerts` |
+| Admin | `GET /admin/users`, `PATCH /admin/users/{id}/role`, `GET /admin/audit` |
+
+All routes are under `/api/v1`. Authenticate with `Authorization: Bearer <token>` from `/auth/login`.
 
 ## Conventions
 
-- **Versioning:** every route lives under `/api/v1`.
-- **Errors:** every failure has the same shape: `{"error": {"code", "message", "request_id"}}`. Unexpected exceptions return a generic 500. Details are logged server-side only.
-- **Logging:** one JSON object per line on stdout, with `request_id`. Fields whose names look sensitive (`key`, `token`, `password`, `authorization`, ...) are redacted. Query strings are not logged.
-- **Request IDs:** a safe incoming `X-Request-ID` (up to 64 characters of `[A-Za-z0-9._-]`) is reused; otherwise one is generated. It is always returned in the response header.
-- **Config:** environment variables prefixed with `MAX_` (see `.env.example`). Secrets are `SecretStr` and never printed.
-- **CORS:** off unless `MAX_CORS_ORIGINS` lists origins.
-- **Database:** all access goes through `max_analytics/db.py`, using Supabase's REST API.
+- **Errors:** `{"error": {"code", "message", "request_id"}}` everywhere. Unexpected errors return a generic 500.
+- **Logging:** JSON lines with `request_id`. Secret-looking fields are redacted, and query strings are never logged.
+- **Money and prices:** `Decimal`, stored as exact text, and sent and received as strings.
+- **Config:** `MAX_*` environment variables (see `.env.example`). Production refuses to start without `MAX_SECRET_KEY` and real SMTP.
+- **Schema changes:** edit the models, then generate a migration (see `docs/DEVELOPMENT.md`). A test fails if they drift apart.
 
 ## Checks
 
@@ -39,6 +50,5 @@ Open http://127.0.0.1:8100/docs for interactive API docs. They are disabled when
 .venv\Scripts\ruff check .
 .venv\Scripts\ruff format --check .
 .venv\Scripts\python -m pytest
+.venv\Scripts\pip-audit -r requirements.txt
 ```
-
-CI runs the same three on every push (`.github/workflows/test.yml`, job `analytics`).

@@ -83,61 +83,35 @@ This document describes the system **as it is today** (MSX Lookout, audited 2026
 
 ---
 
-## 2. Target architecture (MAX) — *Target*
+## 2. Target architecture (MAX): local-first
 
-Guiding rule: **extend, don't replace**. Supabase remains the system of record, along with its auth, RLS and storage. Deterministic financial maths moves into a separate Python service. The LLM never produces numbers itself; it explains numbers computed by code.
+Decision 2026-12-17: MAX runs entirely on the owner's PC with no Supabase dependency. The legacy stack in §1 is untouched.
 
 ```
- Licensed data providers           TradingView (widgets / licensed charts, alert webhooks)
- (MSX source, FX, equities,               │
-  metals, crypto, news, calendar)         │ HMAC/secret-verified webhook
-          │                               ▼
-          │        ┌──────────────────────────────────────────────────────────┐
-          └───────►│ Supabase                                                 │
-                   │  Auth (email+password, verification, reset, MFA/TOTP)    │
-                   │  Postgres + RLS per user                                 │
-                   │   market: instruments, candles(timeframe, data_class,    │
-                   │           source, ingested_at), corporate_actions, news, │
-                   │           econ_events                                    │
-                   │   user:   profiles, roles, watchlists, alerts, settings, │
-                   │           paper_accounts, orders, positions, fills,      │
-                   │           signals, ai_conversations, journal, audit_log  │
-                   │  Edge Functions (TypeScript): ingestion adapters,        │
-                   │   webhook receiver, notifications, existing jobs         │
-                   │  Storage: exports, backups, reports                      │
-                   └───────────────▲──────────────────────▲───────────────────┘
-                                   │ user JWT             │ service credentials
-          ┌────────────────────────┴───┐      ┌───────────┴────────────────────────┐
-          │ Web / Tauri client         │─────►│ MAX analytics service (Python)     │
-          │ modular UI, data-freshness │ JWT  │ FastAPI, /api/v1                   │
-          │ badges, simulated-vs-real  │      │  quant/   indicators, structure    │
-          │ labelling                  │      │  signals/ rule engine, NO TRADE    │
-          └────────────────────────────┘      │  paper/   execution sim, risk, P&L │
-                                              │  backtest/ walk-forward, costs     │
-                                              │  ai/      provider abstraction,    │
-                                              │           RAG, structured output   │
-                                              └───────────────┬────────────────────┘
-                                                              │ server-side key only
-                                                              ▼
-                                                        LLM provider
+ Market data providers (MSX, ECB FX, crypto public APIs, keyed vendors)    TradingView widgets + alert webhooks
+                 │ server-side fetch                                              │ secret URL, replay-protected
+                 ▼                                                                ▼
+ ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
+ │ MAX service: Python, FastAPI, 127.0.0.1:8100                                                 │
+ │  api/v1/      versioned routes, error envelope, request IDs, rate limits, security headers  │
+ │  services/    auth · user data · market data · quant · signals · paper trading · autopilot  │
+ │               · portfolio · backtest · news · AI (provider abstraction, grounding checks)   │
+ │  scheduler    ingestion, alerts, autopilot cycles                                           │
+ │  web/         MAX UI (static, served by the service; Phase 13)                               │
+ └───────────────┬──────────────────────────────────────────────────────┬───────────────────────┘
+                 │ SQLAlchemy (Alembic migrations)                       │ server-side keys only
+                 ▼                                                       ▼
+        SQLite: data/max.db (WAL)                               LLM provider (optional)
+        data/secret.key · data/outbox · data/backups            SMTP (optional)
 ```
 
-### 2.1 Why a separate Python service (to be confirmed in Phase 1)
-
-- Quant, backtesting and AI libraries are mature in Python (numpy, pandas; validated reference implementations for indicator tests).
-- Long-running and CPU-heavy work (backtests, walk-forward) doesn't fit Edge Function time and memory limits.
-- It keeps the deterministic calculation code separate from the I/O-heavy ingestion code.
-
-Edge Functions keep owning ingestion, webhooks and notifications, close to the database. The Python service reads market data from Postgres and writes results (signals, simulated trades, backtest runs) back under the calling user's identity, or through a narrowly scoped service role for scheduled autopilot work.
-
-### 2.2 Cross-cutting rules
+### 2.1 Cross-cutting rules
 
 | Concern | Rule |
 |---|---|
-| Data provenance | Every market record carries `source`, market timestamp, `ingested_at`, and a `data_class` of `live` / `delayed` / `historical` / `simulated` |
-| Identity | Supabase Auth JWT on every user-facing call; RLS `user_id = auth.uid()` on every user table |
-| Secrets | Service-role, LLM and provider keys live only on servers; never in the client bundle |
-| Money | Paper trading only. No broker or order-routing code path exists |
-| AI | Structured outputs with citations to stored data; refuses when data is stale or missing |
-| API | Versioned (`/api/v1`), consistent error envelope, request IDs, health endpoints |
-| Audit | Append-only `audit_log` for auth events, settings changes, simulated executions, autopilot decisions |
+| Data provenance | Every market record carries `source`, market timestamp, `ingested_at` and `data_class` = `live` / `delayed` / `historical` / `simulated` |
+| Identity | Bearer session on every user-facing call; every user-owned query filters on `user_id` |
+| Secrets | Provider, LLM and SMTP keys live only in the service's environment; never in the UI |
+| Money | Paper trading only. No broker or order-routing code path exists. Amounts use `Decimal`, stored as exact text |
+| AI | Numbers come only from computed data; AI output is checked against its sources; it refuses when data is stale or missing |
+| Audit | Append-only `audit_log` for auth events, settings changes, simulated executions and autopilot decisions |

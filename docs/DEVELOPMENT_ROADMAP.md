@@ -2,14 +2,16 @@
 
 Phases run strictly in order. A phase is complete only when its acceptance criteria pass, tests are green, documentation is updated, and the work is committed and pushed (commit prefix `phase-NN:`). Findings referenced as S1, D1, O1 and so on come from [PROJECT_AUDIT.md](PROJECT_AUDIT.md).
 
+> **Decision 2026-12-17: local-first, no Supabase.** The owner chose to run MAX entirely on their PC. MAX is a self-contained Python service (FastAPI + SQLite) with its own auth, scheduler and storage. The legacy MSX Lookout stack (Supabase + `web/index.html`) is left untouched and keeps running on its original backend. Phase 3 re-implements MSX ingestion in Python, so MAX doesn't depend on it.
+
 **External prerequisites** are items only the project owner can provide. Where one is missing, the phase delivers the integration interface plus tests against controlled mock responses. The live integration is reported as **not verified**, never as working.
 
 ---
 
-## Phase 0 — Repository audit *(this phase)*
+## Phase 0 — Repository audit *(done: `0282832`)*
 Deliverables: `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, this roadmap. No code changes.
 
-## Phase 1 — Application foundation
+## Phase 1 — Application foundation *(done: `b29e29b`)*
 **Done:**
 - Updater now points at `elzahawy/msx-lookout` (O1, test added).
 - Lint is clean and enforced in CI. Inline `npm:`/`jsr:` specifiers are kept on purpose (see `deno.json`), and the `jsr:@std/encoding` import is now pinned.
@@ -23,15 +25,17 @@ Deliverables: `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, this roadmap. No code chang
 - **Reformatting the older TypeScript files.** Planned as a standalone, behaviour-free commit.
 - **Live DB check for `/ready`.** Proven against mocks and against the real Supabase endpoint (a bad key gets a clean 401 error). A successful live check needs the owner's service key in a local `.env`.
 
-## Phase 2 — Authentication and security
-- Supabase Auth: sign-up, email verification, login/logout, password reset, TOTP MFA.
-- `profiles` and `user_roles` (user/admin). Add `user_id` to watchlist, alerts and settings (singleton → per-user), plus RLS policies. Migrate existing rows to the first admin (Q7).
-- The `app` function requires a JWT for every user-scoped action. Remove the public `get_settings` email leak (S2). Restrict `run_*_now` to admins (S3). Add rate limiting, restricted CORS (S6), and constant-time secret comparison (S7).
-- Frontend: an escaping helper for all `innerHTML` sinks (S4) and a CSP for the web build. Escape the email templates (S5). Review `withGlobalTauri` (S8).
-- `audit_log` table; logs scrubbed of PII and tokens.
-- **Tests:** RLS tests showing user A cannot read or write user B's rows; auth flow integration tests; secret scanning in CI (gitleaks).
-- Docs: `SECURITY.md`, `THREAT_MODEL.md`, backup and recovery.
-- This **replaces** the deliberate "no key on /data" invariant test with authenticated equivalents. That is a documented behaviour change.
+## Phase 2 — Authentication and security *(local-first)*
+**Done:**
+- **Database:** SQLAlchemy + SQLite with Alembic migrations, plus a test that fails if a model change has no migration.
+- **Accounts:** registration with email verification (dev outbox or SMTP), login and logout, Argon2id password hashing, password reset and change.
+- **MFA and sessions:** TOTP MFA with replay protection, recovery codes and the secret encrypted at rest. Server-side bearer sessions with idle/absolute expiry, listing and revocation.
+- **Access control:** `user`/`admin` roles; per-user watchlist, alerts and settings with ownership enforced and tested.
+- **Abuse protection:** auth and global rate limits, account lockout, body-size cap, strict security headers/CSP, append-only audit log.
+- **Operations:** CLI (`migrate`, `create-admin`, `backup`); `pip-audit` and `detect-secrets` in CI.
+- **Docs:** `SECURITY.md`, `THREAT_MODEL.md`.
+
+**Not applicable locally:** Supabase RLS. Replaced by enforcement in the data-access layer plus cross-user tests (see SECURITY.md §2).
 
 ## Phase 3 — Market data infrastructure
 - A provider interface (`fetchInstruments`, `fetchCandles(symbol, timeframe, range)`, `fetchQuote`, `sessions`), with the existing MSX client as the first adapter.

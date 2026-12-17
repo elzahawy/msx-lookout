@@ -1,6 +1,6 @@
 """MAX analytics service — application factory.
 
-Run locally:  uvicorn max_analytics.main:app --reload --port 8100
+Run locally:  uvicorn max_analytics.main:create_default_app --factory --port 8100
 """
 
 from __future__ import annotations
@@ -11,17 +11,32 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import __version__
 from .api.v1 import router as v1_router
 from .config import Settings, get_settings
-from .db import Database
+from .db import Database, make_engine
 from .errors import install_error_handlers
 from .logging_setup import configure_logging
 from .middleware import RequestContextMiddleware
+from .migrate import upgrade_to_head
+from .security.crypto import FieldCipher
+from .security.ratelimit import RateLimiter
+from .services.email import Mailer, make_mailer
 
 API_V1 = "/api/v1"
 
 
-def create_app(settings: Settings | None = None, database: Database | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    database: Database | None = None,
+    mailer: Mailer | None = None,
+    run_migrations: bool = True,
+) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+
+    if database is None:
+        database = Database(make_engine(settings.resolved_database_url))
+    if run_migrations:
+        upgrade_to_head(database.engine)
 
     app = FastAPI(
         title="MAX analytics",
@@ -32,13 +47,16 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         openapi_url=None if settings.app_env == "production" else "/openapi.json",
     )
     app.state.settings = settings
-    app.state.database = database or Database(settings)
+    app.state.database = database
+    app.state.cipher = FieldCipher(settings.resolved_secret_key())
+    app.state.mailer = mailer or make_mailer(settings)
+    app.state.rate_limiter = RateLimiter()
 
     if settings.cors_origin_list:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_origin_list,
-            allow_methods=["GET", "POST"],
+            allow_methods=["GET", "POST", "PATCH", "DELETE"],
             allow_headers=["authorization", "content-type", "x-request-id"],
         )
     app.add_middleware(RequestContextMiddleware)
@@ -47,4 +65,5 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     return app
 
 
-app = create_app()
+def create_default_app() -> FastAPI:  # pragma: no cover - entry point for uvicorn --factory
+    return create_app()

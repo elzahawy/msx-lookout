@@ -9,7 +9,7 @@
 | Edge Functions | `supabase/functions/` | TypeScript (Deno) | Deployed to Supabase by CI on push to `main` |
 | Shared TS modules + scripts | repo root `*.ts` | TypeScript (Deno) | `deno task seed`, `deno task backfill` |
 | Database schema | `supabase/migrations/` | SQL | Applied by CI (`supabase db push`) on push to `main` |
-| Analytics service | `services/analytics/` | Python (FastAPI) | Local only for now; see its README |
+| MAX service | `services/analytics/` | Python (FastAPI + SQLite) | `uvicorn max_analytics.main:create_default_app --factory --port 8100`; see its README |
 
 ## Prerequisites
 
@@ -57,6 +57,17 @@ Desktop releases are built by `release.yml` when a `v*.*.*` tag is pushed. Insta
 ## Formatting
 
 New code is formatted: `deno fmt` for new TS files, `ruff format` for Python. The older TypeScript files don't follow `deno fmt` defaults (30 of 32 differ at any line width). They are intentionally left alone so that functional diffs stay reviewable. Reformatting them should be a standalone, behaviour-free commit.
+
+## Database migrations (MAX service)
+
+After changing a model in `services/analytics/max_analytics/models/`, generate a migration:
+
+```powershell
+cd services/analytics
+.venv\Scripts\python -c "import tempfile; from alembic import command; from max_analytics.db import make_engine; from max_analytics.migrate import alembic_config, upgrade_to_head; e = make_engine('sqlite:///' + tempfile.mkdtemp() + '/g.db'); upgrade_to_head(e); command.revision(alembic_config(e), message='describe change', autogenerate=True, rev_id='000N')"
+```
+
+Review the generated file under `max_analytics/migrations/versions/`. `tests/test_migrations_and_cli.py` fails if the models and migrations disagree.
 
 ## Health checks
 

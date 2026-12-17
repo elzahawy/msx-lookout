@@ -1,20 +1,21 @@
-"""Database access through Supabase's REST API (PostgREST).
+"""Database engine and sessions (SQLAlchemy 2, SQLite by default).
 
-Phase 1 only needs a connectivity probe; later phases add typed queries here so no
-other module talks to the database directly.
+All data access goes through sessions created here. SQLite runs with foreign keys on,
+WAL journaling (readers don't block the writer) and a busy timeout.
 """
 
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Literal
 
-import httpx
+from sqlalchemy import Engine, create_engine, event, text
+from sqlalchemy.orm import Session, sessionmaker
 
-from .config import Settings
-
-CheckStatus = Literal["ok", "error", "not_configured"]
+CheckStatus = Literal["ok", "error"]
 
 
 @dataclass(frozen=True)
@@ -24,35 +25,53 @@ class CheckResult:
     latency_ms: float | None = None
 
 
+def make_engine(url: str) -> Engine:
+    is_sqlite = url.startswith("sqlite")
+    engine = create_engine(
+        url,
+        connect_args={"check_same_thread": False, "timeout": 15} if is_sqlite else {},
+        pool_pre_ping=not is_sqlite,
+    )
+    if is_sqlite:
+
+        @event.listens_for(engine, "connect")
+        def _sqlite_pragmas(dbapi_conn, _record) -> None:  # pragma: no cover - trivial
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA foreign_keys=ON")
+            cur.execute("PRAGMA busy_timeout=15000")
+            if ":memory:" not in url:
+                cur.execute("PRAGMA journal_mode=WAL")
+            cur.close()
+
+    return engine
+
+
 class Database:
-    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._settings = settings
-        self._transport = transport  # injectable for tests
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+        self._factory = sessionmaker(bind=engine, expire_on_commit=False)
 
-    def _client(self) -> httpx.AsyncClient:
-        key = self._settings.supabase_service_role_key
-        if key is None or self._settings.supabase_url is None:
-            raise RuntimeError("database is not configured")  # callers check database_configured first
-        return httpx.AsyncClient(
-            base_url=f"{self._settings.supabase_url}/rest/v1",
-            headers={"apikey": key.get_secret_value(), "Authorization": f"Bearer {key.get_secret_value()}"},
-            timeout=self._settings.db_timeout_seconds,
-            transport=self._transport,
-        )
+    def session(self) -> Session:
+        return self._factory()
 
-    async def ping(self) -> CheckResult:
-        """Run one tiny read against a real table. Never raises; never echoes secrets."""
-        if not self._settings.database_configured:
-            return CheckResult("not_configured", "MAX_SUPABASE_URL / MAX_SUPABASE_SERVICE_ROLE_KEY not set")
+    @contextmanager
+    def transaction(self) -> Iterator[Session]:
+        s = self._factory()
+        try:
+            yield s
+            s.commit()
+        except Exception:
+            s.rollback()
+            raise
+        finally:
+            s.close()
+
+    def ping(self) -> CheckResult:
+        """One trivial query. Never raises; never echoes connection details."""
         started = time.perf_counter()
         try:
-            async with self._client() as client:
-                res = await client.get("/companies", params={"select": "ticker", "limit": "1"})
-        except httpx.TimeoutException:
-            return CheckResult("error", "database request timed out")
-        except httpx.HTTPError as e:
-            return CheckResult("error", f"database unreachable ({type(e).__name__})")
-        latency = round((time.perf_counter() - started) * 1000, 1)
-        if res.status_code != 200:
-            return CheckResult("error", f"database returned HTTP {res.status_code}", latency)
-        return CheckResult("ok", None, latency)
+            with self.engine.connect() as conn:
+                conn.execute(text("select 1"))
+        except Exception as e:  # noqa: BLE001 - report any failure as not ready
+            return CheckResult("error", f"database unavailable ({type(e).__name__})")
+        return CheckResult("ok", None, round((time.perf_counter() - started) * 1000, 1))

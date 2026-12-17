@@ -7,35 +7,39 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from max_analytics.logging_setup import JsonFormatter, request_id_var
-from tests.conftest import FAKE_KEY, configured_settings, make_settings
+from tests.conftest import make_settings
+
+FAKE_KEY = "test-secret-key-not-real-0123456789"
 
 
-def test_database_not_configured_by_default():
-    assert make_settings().database_configured is False
+def test_default_database_is_sqlite_in_data_dir(tmp_path):
+    s = make_settings(None, data_dir=tmp_path)
+    assert s.resolved_database_url == f"sqlite:///{(tmp_path / 'max.db').as_posix()}"
 
 
-def test_database_configured_with_url_and_key():
-    assert configured_settings().database_configured is True
+def test_dev_secret_key_generated_once_and_reused(tmp_path):
+    s = make_settings(tmp_path)
+    k1 = s.resolved_secret_key()
+    k2 = make_settings(tmp_path).resolved_secret_key()
+    assert k1 == k2 and len(k1) >= 32
 
 
-def test_plain_http_rejected_except_localhost():
+def test_production_requires_secret_key_and_real_email(tmp_path):
     with pytest.raises(ValidationError):
-        make_settings(supabase_url="http://example-project.supabase.co")
-    assert make_settings(supabase_url="http://localhost:54321").supabase_url == "http://localhost:54321"
+        make_settings(tmp_path, app_env="production")
+    with pytest.raises(ValidationError):
+        make_settings(tmp_path, app_env="production", secret_key="x" * 40)  # outbox email not allowed
+    make_settings(tmp_path, app_env="production", secret_key="x" * 40, email_backend="smtp", smtp_host="h")
 
 
-def test_trailing_slash_trimmed():
-    assert make_settings(supabase_url="https://x.supabase.co/").supabase_url == "https://x.supabase.co"
-
-
-def test_secret_not_in_repr():
-    s = make_settings(supabase_service_role_key=SecretStr(FAKE_KEY))
+def test_secret_not_in_repr(tmp_path):
+    s = make_settings(tmp_path, secret_key=SecretStr(FAKE_KEY))
     assert FAKE_KEY not in repr(s)
     assert FAKE_KEY not in str(s.model_dump())
 
 
 def test_cors_origin_list_parsing():
-    assert make_settings(cors_origins=" https://a.example , ,https://b.example").cors_origin_list == [
+    assert make_settings(None, cors_origins=" https://a.example , ,https://b.example").cors_origin_list == [
         "https://a.example",
         "https://b.example",
     ]

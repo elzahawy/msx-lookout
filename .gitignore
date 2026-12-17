@@ -17,3 +17,6 @@ __pycache__/
 .ruff_cache/
 .env.*
 !.env.example
+
+# MAX local data: SQLite database, secret.key, dev email outbox, backups
+services/analytics/data/

@@ -1,7 +1,7 @@
 """Health endpoints.
 
 /health  — liveness: the process is up. No dependencies are touched.
-/ready   — readiness: dependencies answer. 200 only when every check is "ok", else 503.
+/ready   — readiness: the database answers. 200 only when every check is "ok", else 503.
 """
 
 from __future__ import annotations
@@ -13,21 +13,13 @@ from fastapi.responses import JSONResponse
 
 from ... import __version__
 from ...config import Settings
-from ...db import Database
+from ...deps import get_settings_dep
 
 router = APIRouter(tags=["health"])
 
 
-def get_database(request: Request) -> Database:
-    return request.app.state.database
-
-
-def get_app_settings(request: Request) -> Settings:
-    return request.app.state.settings
-
-
 @router.get("/health")
-async def health(settings: Settings = Depends(get_app_settings)) -> dict[str, str]:
+def health(settings: Settings = Depends(get_settings_dep)) -> dict[str, str]:
     return {
         "status": "ok",
         "service": "max-analytics",
@@ -38,8 +30,8 @@ async def health(settings: Settings = Depends(get_app_settings)) -> dict[str, st
 
 
 @router.get("/ready")
-async def ready(db: Database = Depends(get_database)) -> JSONResponse:
-    result = await db.ping()
+def ready(request: Request) -> JSONResponse:
+    result = request.app.state.database.ping()
     body = {
         "status": "ready" if result.status == "ok" else "not_ready",
         "checks": {

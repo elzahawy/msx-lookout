@@ -5,11 +5,15 @@ Secrets are typed as SecretStr so they never appear in repr(), logs or error mes
 
 from __future__ import annotations
 
+import secrets
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+SERVICE_ROOT = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
@@ -23,36 +27,73 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
-    # Supabase REST endpoint and a server-side key. Both optional so the service can
-    # start without them; /ready then reports the database as "not_configured".
-    supabase_url: str | None = None
-    supabase_service_role_key: SecretStr | None = None
-    db_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    # Local data directory: SQLite database, dev email outbox, exports, backups.
+    data_dir: Path = SERVICE_ROOT / "data"
+    # SQLAlchemy URL. Default: SQLite file inside data_dir.
+    database_url: str | None = None
+
+    # Master secret for field encryption (MFA secrets). Required in production.
+    # In development a random key is generated once and stored in data_dir/secret.key.
+    secret_key: SecretStr | None = None
+
+    # Sessions
+    session_idle_minutes: int = Field(default=12 * 60, ge=5)
+    session_absolute_hours: int = Field(default=7 * 24, ge=1)
+
+    # Login protection
+    max_failed_logins: int = Field(default=10, ge=3)
+    lockout_minutes: int = Field(default=15, ge=1)
+
+    # Rate limits (requests per minute per client IP)
+    rate_limit_auth_per_minute: int = Field(default=20, ge=1)
+    rate_limit_api_per_minute: int = Field(default=600, ge=10)
+
+    # Public base URL used in email links
+    public_base_url: str = "http://127.0.0.1:8100"
+
+    # Email delivery: "outbox" writes messages to data_dir/outbox (development only);
+    # "smtp" sends through an SMTP server.
+    email_backend: Literal["outbox", "smtp"] = "outbox"
+    email_from: str = "MAX <no-reply@localhost>"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
 
     # Comma-separated list of browser origins allowed to call the API. Empty = no CORS.
     cors_origins: str = ""
 
-    @field_validator("supabase_url")
-    @classmethod
-    def _https_only(cls, v: str | None) -> str | None:
-        if v is None or v == "":
-            return None
-        v = v.rstrip("/")
-        if (
-            not v.startswith("https://")
-            and not v.startswith("http://localhost")
-            and not v.startswith("http://127.0.0.1")
-        ):
-            raise ValueError("supabase_url must use https (http is allowed only for localhost)")
-        return v
+    # Max request body in bytes (protects every endpoint, including webhooks)
+    max_body_bytes: int = Field(default=1_000_000, ge=1024)
+
+    @model_validator(mode="after")
+    def _production_guards(self) -> Settings:
+        if self.app_env == "production":
+            if self.secret_key is None or len(self.secret_key.get_secret_value()) < 32:
+                raise ValueError("MAX_SECRET_KEY (>= 32 chars) is required in production")
+            if self.email_backend == "outbox":
+                raise ValueError("the outbox email backend is for development only; configure smtp")
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
-    def database_configured(self) -> bool:
-        return bool(self.supabase_url and self.supabase_service_role_key)
+    def resolved_database_url(self) -> str:
+        if self.database_url:
+            return self.database_url
+        return f"sqlite:///{(self.data_dir / 'max.db').as_posix()}"
+
+    def resolved_secret_key(self) -> str:
+        if self.secret_key is not None:
+            return self.secret_key.get_secret_value()
+        # development/test: one random key per data directory, never committed
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        path = self.data_dir / "secret.key"
+        if not path.exists():
+            path.write_text(secrets.token_urlsafe(48), encoding="utf-8")
+        return path.read_text(encoding="utf-8").strip()
 
 
 @lru_cache
