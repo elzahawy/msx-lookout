@@ -47,7 +47,8 @@ Deliverables: `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, this roadmap. No code chang
 - A webhook receiver Edge Function with a shared secret (TradingView has no request signing, so the secret goes in the payload or URL), an idempotency key, a replay window, a stored alert history, and user notification.
 - **Prerequisite:** Q5.
 
-## Phase 5 — Quantitative analysis engine (Python)
+## Phase 5 — Quantitative analysis engine (Python) *(done; built before Phase 4)*
+- Methods, API and limits: [ANALYSIS.md](ANALYSIS.md).
 - SMA, EMA, RSI (Wilder), MACD, Bollinger Bands, ATR, Fibonacci levels, support/resistance, volatility, candlestick patterns, trend, volume.
 - Tests against independently computed reference values (published worked examples or a reference library) and edge cases: NaN, short series, zero ranges, gaps.
 - A structured per-instrument analysis object (schema in `docs/`).

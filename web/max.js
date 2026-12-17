@@ -235,7 +235,7 @@
       el(
         'div',
         { class: 'footer-line' },
-        el('span', { text: 'Signals and the AI assistant are not built yet' }),
+        el('span', { text: 'Trading signals and the AI assistant are not built yet' }),
         el('button', { class: 'text-btn', type: 'button', text: 'Sign out', onclick: signOut }),
       ),
     );
@@ -295,6 +295,7 @@
     const warnings = el('div');
     const chartBox = el('div', { id: 'max-chart' });
     const note = el('p', { class: 'mut' });
+    const study = el('div');
     const tabs = el('div', { class: 'tpick-toggle max-tabs' });
     const intraday = !['ecb', 'msx'].includes(i.source);
     const id = newView(
@@ -307,6 +308,7 @@
       tabs,
       chartBox,
       note,
+      study,
       i.note && el('p', { class: 'mut', text: i.note }),
     );
     const warn = (list) => {
@@ -316,6 +318,7 @@
     const select = (tf) => {
       for (const b of tabs.children) b.classList.toggle('on', b.dataset.tf === tf);
       drawChart(id, i, tf, note, warn);
+      drawAnalysis(id, i, tf, study);
     };
     for (const tf of Object.keys(PERIODS)) {
       if (tf === '1h' && !intraday) continue;
@@ -390,6 +393,48 @@
       ? bars.length + ' bars, ' + day(data.candles[0].ts) + ' to ' + day(data.candles.at(-1).ts) + '. Only finished bars are shown.' +
         (noOpen ? ' The exchange gives no opening price, so colours compare with the previous close.' : '')
       : 'No finished bars stored for this period yet.';
+  }
+
+  // Numbers computed by the service. Nothing is calculated here.
+  async function drawAnalysis(id, i, tf, box) {
+    const title = el('div', { class: 'kicker max-gap', text: 'Analysis, ' + PERIOD_LABELS[tf].toLowerCase() + ' bars' });
+    const say = (text) => box.replaceChildren(title, el('p', { class: 'mut', text }));
+    say('Calculating…');
+    const current = () => id === viewId && root.querySelector('.max-tabs .on')?.dataset.tf === tf;
+    let a;
+    try {
+      a = await call('/market/analysis?symbol=' + encodeURIComponent(i.symbol) + '&timeframe=' + tf);
+    } catch (e) {
+      if (current()) failed(e, say);
+      return;
+    }
+    if (!current()) return;
+    if (!a.ok) return say('Not enough data: ' + a.reason + '.');
+    const n = (v) => (v == null ? '—' : price(String(v)));
+    const fact = (name, value, hint) =>
+      el('div', { class: 'max-fact' }, el('span', { class: 'mut', text: name }), el('b', { text: value }), hint && el('span', { class: 'mut', text: hint }));
+    const levels = (list) => (list.length ? list.map((l) => n(l.price) + ' (' + l.distance_pct + '%)').join(', ') : 'none found');
+    const points = (name, list) =>
+      el('div', {}, el('b', { text: name }), el('ul', { class: 'max-points' }, ...(list.length ? list : ['Nothing in the data']).map((t) => el('li', { text: t }))));
+    const rsi = a.rsi_14;
+    const rsiHint = rsi == null ? '' : rsi >= 70 ? 'risen fast (70 or more)' : rsi <= 30 ? 'fallen fast (30 or less)' : 'in the normal range';
+    box.replaceChildren(
+      title,
+      el('p', { class: 'mut', text: 'Up to the bar that closed ' + when(a.last_bar_closed_at) + '. It describes past prices; it is not a forecast or advice.' }),
+      ...a.warnings.map((w) => el('p', { class: 'max-warn', text: w })),
+      el(
+        'div',
+        { class: 'max-facts' },
+        fact('Trend', a.trend.direction, a.trend.reasons.join('; ')),
+        fact('RSI (speed of recent moves)', rsi == null ? '—' : String(rsi), rsiHint),
+        fact('50-bar average', n(a.averages.sma_50), '200-bar: ' + n(a.averages.sma_200)),
+        fact('Typical move per bar', a.atr_14.pct_of_price + '%', n(a.atr_14.value) + ' ' + a.currency),
+        fact('Support below', levels(a.support), 'prices where falls stopped before'),
+        fact('Resistance above', levels(a.resistance), 'prices where rises stopped before'),
+      ),
+      el('div', { class: 'max-cases' }, points('Points to a rise', a.points_up), points('Points to a fall', a.points_down)),
+      a.limits.length ? el('p', { class: 'mut', text: 'Limits: ' + a.limits.join('; ') + '.' }) : '',
+    );
   }
 
   function styles(flat) {

@@ -73,3 +73,18 @@ One entry per phase, newest last. Each records what was verified, not just what 
 - **Tests:** pytest **150/150**, Deno 51/51
 - **Checked in Edge:** register, confirm, wrong password, sign in, Bitcoin and EUR/USD charts, missing-key message, phone width, sign out. Lookout's Charts tab gave the same result for BKMB before and after. MFA and password-reset screens were not clicked through.
 - **Known limits:** on the public website and in the desktop app the tab only explains how to start MAX
+
+## Phase 5: Quantitative analysis engine
+- **Status:** complete. Built before Phase 4 because the AI assistant (Phase 6) depends on it; the owner agreed.
+- **Delivered:**
+  - averages, RSI, MACD, Bollinger, ATR, volatility, support/resistance, Fibonacci, trend, candlestick patterns, volume
+  - `GET /api/v1/market/analysis`
+  - an analysis panel under each chart in the MAX tab
+  - `ANALYSIS.md`
+- **Database changes:** none
+- **Tests:** pytest **167/167**, Deno 51/51. RSI and EMA match published worked examples; a test confirms later bars can't change earlier values.
+- **Security checks:** ruff security rules, `pip-audit` and the secrets scan pass
+- **Checked in Edge with live prices (2026-12-17):** Bitcoin daily and hourly, EUR/USD daily, phone width
+- **Known issues:**
+  - The other indicators are tested against hand-made cases, not published examples
+  - None of the rules is tested for profitability (Phase 11)
