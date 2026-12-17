@@ -46,7 +46,7 @@ Status key: **Mitigated** (control in place and tested) · **Partial** (control 
 | T13 | DoS | Request floods / huge bodies | Global and auth rate limits; 1 MB body cap | Mitigated (single process) |
 | T14 | Repudiation | User denies an action | Append-only audit log with request IDs | Mitigated |
 | T15 | Tampering | Forged webhook alerts / replays | Per-user secret URL, timestamp window, idempotency keys (Phase 4) | Open: Phase 4 |
-| T16 | Tampering | Malicious or wrong market data from a provider | Validation, source and timestamp on every record, stale/invalid rejection (Phase 3) | Open: Phase 3 |
+| T16 | Tampering | Malicious or wrong market data from a provider | Validation, source and timestamp on every record, invalid bars rejected, stale data flagged, wrong-instrument answers refused | Mitigated; a plausible but wrong price from a source is still possible |
 | T17 | Tampering | LLM invents prices or indicator values | Numbers come only from computed data; grounding check on AI output (Phase 6) | Open: Phase 6 |
 | T18 | Elevation | Autopilot changes its own risk limits | Limits writable only through user-authenticated API; autopilot has no write path (Phase 9) | Open: Phase 9 |
 | T19 | Financial harm | Paper trading mistaken for real trading | No broker code path exists; all simulated values labelled (Phases 8–13) | Mitigated by design; labelling Open until UI |

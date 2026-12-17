@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+import httpx
 import pyotp
 import pytest
 from fastapi.testclient import TestClient
@@ -27,10 +28,10 @@ def make_settings(tmp: Path | None = None, **overrides: object) -> Settings:
 class Harness:
     """A running app on a fresh SQLite file, plus helpers to drive real auth flows."""
 
-    def __init__(self, tmp: Path, **overrides: object) -> None:
+    def __init__(self, tmp: Path, providers: dict | None = None, **overrides: object) -> None:
         self.settings = make_settings(tmp, **overrides)
         self.outbox = OutboxMailer(tmp / "outbox")
-        self.app = create_app(self.settings, mailer=self.outbox)
+        self.app = create_app(self.settings, mailer=self.outbox, providers=providers)
         self.client = TestClient(self.app, raise_server_exceptions=False)
 
     def last_token(self, kind: str) -> str:
@@ -72,6 +73,16 @@ class Harness:
         r = self.client.post("/api/v1/auth/mfa/enable", headers=headers, json={"code": totp.now()})
         assert r.status_code == 200, r.text
         return totp, r.json()["recovery_codes"]
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    """Tests must never reach a real data source; provider tests inject their own transport."""
+
+    def refuse(self, request):
+        raise AssertionError(f"test tried to reach {request.url.host}")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
 
 
 @pytest.fixture

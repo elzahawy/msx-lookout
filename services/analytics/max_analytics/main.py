@@ -5,8 +5,16 @@ Run locally:  uvicorn max_analytics.main:create_default_app --factory --port 810
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse
 
 from . import __version__
 from .api.v1 import router as v1_router
@@ -14,6 +22,10 @@ from .config import Settings, get_settings
 from .db import Database, make_engine
 from .errors import install_error_handlers
 from .logging_setup import configure_logging
+from .market.catalog import sync_catalog
+from .market.providers import Provider, build_providers
+from .market.scheduler import MarketScheduler
+from .market.service import MarketDataService
 from .middleware import RequestContextMiddleware
 from .migrate import upgrade_to_head
 from .security.crypto import FieldCipher
@@ -28,6 +40,7 @@ def create_app(
     database: Database | None = None,
     mailer: Mailer | None = None,
     run_migrations: bool = True,
+    providers: dict[str, Provider] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -37,17 +50,30 @@ def create_app(
         database = Database(make_engine(settings.resolved_database_url))
     if run_migrations:
         upgrade_to_head(database.engine)
+        with database.transaction() as db:
+            sync_catalog(db, include_simulated=settings.enable_simulated_data)
+
+    market = MarketDataService(database, build_providers(settings) if providers is None else providers)
+    scheduler = MarketScheduler(market, settings.scheduler_interval_seconds)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if settings.scheduler_enabled:
+            scheduler.start()
+        yield
+        scheduler.stop()
 
     app = FastAPI(
         title="MAX analytics",
         version=__version__,
-        # interactive docs only outside production
-        docs_url=None if settings.app_env == "production" else "/docs",
+        lifespan=lifespan,
+        docs_url=None,  # served by _install_docs, outside production only
         redoc_url=None,
         openapi_url=None if settings.app_env == "production" else "/openapi.json",
     )
     app.state.settings = settings
     app.state.database = database
+    app.state.market = market
     app.state.cipher = FieldCipher(settings.resolved_secret_key())
     app.state.mailer = mailer or make_mailer(settings)
     app.state.rate_limiter = RateLimiter()
@@ -62,7 +88,28 @@ def create_app(
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
     app.include_router(v1_router, prefix=API_V1)
+    if settings.app_env != "production":
+        _install_docs(app)
     return app
+
+
+def _install_docs(app: FastAPI) -> None:
+    """Interactive API docs for development. They need files from a CDN and one inline
+    script, which the normal CSP forbids; this page alone allows that CDN and exactly that
+    script, identified by its hash."""
+    page = get_swagger_ui_html(openapi_url="/openapi.json", title=app.title, swagger_favicon_url="data:,")
+    html = bytes(page.body).decode("utf-8")
+    scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+    hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in scripts)
+    csp = (
+        f"default-src 'self'; script-src https://cdn.jsdelivr.net {hashes}; "
+        "style-src https://cdn.jsdelivr.net 'unsafe-inline'; img-src 'self' data:; object-src 'none'; "
+        "base-uri 'none'; frame-ancestors 'none'"
+    )
+
+    @app.get("/docs", include_in_schema=False)
+    def docs() -> HTMLResponse:
+        return HTMLResponse(html, headers={"Content-Security-Policy": csp})
 
 
 def create_default_app() -> FastAPI:  # pragma: no cover - entry point for uvicorn --factory

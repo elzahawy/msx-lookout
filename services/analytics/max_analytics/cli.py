@@ -3,6 +3,8 @@
 python -m max_analytics.cli migrate
 python -m max_analytics.cli create-admin you@example.com      (prompts for a password)
 python -m max_analytics.cli backup [--out PATH]
+python -m max_analytics.cli ingest CRYPTO:BTCUSDT 1d [--start 2024-01-01] [--end 2025-01-01]
+python -m max_analytics.cli announcements
 """
 
 from __future__ import annotations
@@ -11,12 +13,18 @@ import argparse
 import getpass
 import sqlite3
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import select
 
 from .config import get_settings
 from .db import Database, make_engine
+from .errors import AppError
+from .market.announcements import ingest_announcements
+from .market.catalog import sync_catalog
+from .market.providers import ProviderError, build_providers
+from .market.service import MarketDataService
 from .migrate import upgrade_to_head
 from .models import User, UserSettings
 from .models.base import utcnow
@@ -78,6 +86,43 @@ def cmd_backup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _market_db() -> Database:
+    db = _db()
+    upgrade_to_head(db.engine)
+    with db.transaction() as s:
+        sync_catalog(s, include_simulated=get_settings().enable_simulated_data)
+    return db
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    market = MarketDataService(_market_db(), build_providers(get_settings()))
+    try:
+        run = market.ingest(args.symbol, args.timeframe, args.start, args.end)
+    except AppError as e:
+        print(e.message, file=sys.stderr)
+        return 2
+    print(
+        f"{run.status}: {run.inserted} new, {run.duplicates} already stored, {run.revised} corrected, "
+        f"{run.rejected} rejected, {run.missing} missing"
+    )
+    if run.error:
+        print(run.error, file=sys.stderr)
+    return 1 if run.status == "failed" else 0
+
+
+def cmd_announcements(_: argparse.Namespace) -> int:
+    try:
+        print(f"{ingest_announcements(_market_db())} new announcements")
+    except ProviderError as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
+def _day(text: str) -> datetime:
+    return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="max_analytics.cli")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -89,6 +134,13 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("backup")
     b.add_argument("--out")
     b.set_defaults(fn=cmd_backup)
+    i = sub.add_parser("ingest")
+    i.add_argument("symbol")
+    i.add_argument("timeframe")
+    i.add_argument("--start", type=_day)
+    i.add_argument("--end", type=_day)
+    i.set_defaults(fn=cmd_ingest)
+    sub.add_parser("announcements").set_defaults(fn=cmd_announcements)
     args = p.parse_args(argv)
     return args.fn(args)
 

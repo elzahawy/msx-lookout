@@ -2,14 +2,20 @@
 
 from .auth import AuditLog, AuthSession, EmailToken, RecoveryCode, User
 from .base import Base
+from .market import Candle, CorporateAction, IngestionRun, Instrument, Quote
 from .user_data import PriceAlert, UserSettings, WatchlistItem
 
 __all__ = [
     "AuditLog",
     "AuthSession",
     "Base",
+    "Candle",
+    "CorporateAction",
     "EmailToken",
+    "IngestionRun",
+    "Instrument",
     "PriceAlert",
+    "Quote",
     "RecoveryCode",
     "User",
     "UserSettings",

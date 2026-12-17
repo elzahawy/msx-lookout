@@ -63,6 +63,17 @@ class Settings(BaseSettings):
     # Comma-separated list of browser origins allowed to call the API. Empty = no CORS.
     cors_origins: str = ""
 
+    # Market data sources. Crypto (Binance) and forex (ECB) need no key.
+    twelvedata_api_key: SecretStr | None = None
+    # MSX prices come from an undocumented website endpoint: the owner must opt in.
+    msx_unofficial_api: bool = False
+    # Made-up prices for demos and tests; refused in production.
+    enable_simulated_data: bool = False
+
+    # Background updates (prices, company announcements)
+    scheduler_enabled: bool = False
+    scheduler_interval_seconds: int = Field(default=300, ge=30)
+
     # Max request body in bytes (protects every endpoint, including webhooks)
     max_body_bytes: int = Field(default=1_000_000, ge=1024)
 
@@ -73,6 +84,8 @@ class Settings(BaseSettings):
                 raise ValueError("MAX_SECRET_KEY (>= 32 chars) is required in production")
             if self.email_backend == "outbox":
                 raise ValueError("the outbox email backend is for development only; configure smtp")
+            if self.enable_simulated_data:
+                raise ValueError("simulated market data is not allowed in production")
         return self
 
     @property

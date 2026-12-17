@@ -19,6 +19,6 @@ step "ruff check"    bash -c "cd services/analytics && ../../$PY -m ruff check .
 step "ruff format"   bash -c "cd services/analytics && ../../$PY -m ruff format --check ."
 step "pytest"        bash -c "cd services/analytics && ../../$PY -m pytest -p no:cacheprovider"
 step "pip-audit"     bash -c "cd services/analytics && ../../$PY -m pip_audit -r requirements.txt --progress-spinner off"
-step "secrets"       bash -c "git ls-files -z | xargs -0 services/analytics/.venv/Scripts/detect-secrets-hook --baseline .secrets.baseline"
+step "secrets"       bash -c "git ls-files -z --cached --others --exclude-standard | xargs -0 services/analytics/.venv/Scripts/detect-secrets-hook --baseline .secrets.baseline"
 echo "pytest summary: $(cd services/analytics && ../../$PY -m pytest -p no:cacheprovider 2>&1 | grep -E "passed|failed" | tail -1)"
 exit $fail

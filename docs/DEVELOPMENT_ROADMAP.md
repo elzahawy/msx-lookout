@@ -25,7 +25,7 @@ Deliverables: `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, this roadmap. No code chang
 - **Reformatting the older TypeScript files.** Planned as a standalone, behaviour-free commit.
 - **Live DB check for `/ready`.** Proven against mocks and against the real Supabase endpoint (a bad key gets a clean 401 error). A successful live check needs the owner's service key in a local `.env`.
 
-## Phase 2 — Authentication and security *(local-first)*
+## Phase 2 — Authentication and security *(local-first; done: `b554593`)*
 **Done:**
 - **Database:** SQLAlchemy + SQLite with Alembic migrations, plus a test that fails if a model change has no migration.
 - **Accounts:** registration with email verification (dev outbox or SMTP), login and logout, Argon2id password hashing, password reset and change.
@@ -37,11 +37,10 @@ Deliverables: `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, this roadmap. No code chang
 
 **Not applicable locally:** Supabase RLS. Replaced by enforcement in the data-access layer plus cross-user tests (see SECURITY.md §2).
 
-## Phase 3 — Market data infrastructure
-- A provider interface (`fetchInstruments`, `fetchCandles(symbol, timeframe, range)`, `fetchQuote`, `sessions`), with the existing MSX client as the first adapter.
-- Schema: `instruments` (asset class, exchange, tick size, contract spec), `candles` (timeframes 1m to 1M, `data_class`, `source`, `ingested_at`), and a migration from `stock_prices`, kept for compatibility through a view.
-- Validation, timestamp normalisation to UTC, duplicate handling, gap detection, session calendars, stale-data warnings.
-- **Prerequisites:** Q2 (MSX licensing, D1) and Q3 (providers and keys). Without them: adapters plus mock-response tests, labelled unverified.
+## Phase 3 — Market data infrastructure *(done)*
+- Sources, validation, storage, staleness warnings, announcements, scheduler and API: [MARKET_DATA.md](MARKET_DATA.md).
+- **Not verified live:** Twelve Data (needs the owner's key) and MSX prices (needs the owner's opt-in).
+- **Moved to Phase 12:** financial news articles.
 
 ## Phase 4 — TradingView integration
 - Embed TradingView's free widgets, or the licensed Advanced Charts library if Q5 approves it. Document what each option does **not** provide, such as raw data.
@@ -81,6 +80,7 @@ Deliverables: `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, this roadmap. No code chang
 - **Prerequisite:** provider choice.
 
 ## Phase 13 — Professional UI
+- **Decision 2026-12-17:** MAX is built into MSX Lookout as its own section, not as a separate app. Sections are added as features land; this phase completes and polishes them.
 - Modularise `web/index.html` into components. A design system. The 15 pages. Data-freshness and simulated-activity badges everywhere. Degraded mode when providers are down.
 
 ## Phase 14 — Final testing and deployment

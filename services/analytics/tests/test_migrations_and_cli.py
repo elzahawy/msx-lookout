@@ -19,6 +19,7 @@ def test_migrations_create_schema_matching_models(tmp_path):
     check_models_match(engine)  # raises if a model change has no migration
     tables = set(inspect(engine).get_table_names())
     assert {"users", "auth_sessions", "email_tokens", "audit_log", "watchlist_items", "price_alerts"} <= tables
+    assert {"instruments", "candles", "quotes", "ingestion_runs", "corporate_actions"} <= tables
 
 
 def test_sqlite_runs_with_foreign_keys_and_wal(tmp_path):
