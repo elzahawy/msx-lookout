@@ -5,9 +5,6 @@ Run locally:  uvicorn max_analytics.main:create_default_app --factory --port 810
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -18,7 +15,7 @@ from fastapi.responses import HTMLResponse
 
 from . import __version__
 from .api.v1 import router as v1_router
-from .config import Settings, get_settings
+from .config import SERVICE_ROOT, Settings, get_settings
 from .db import Database, make_engine
 from .errors import install_error_handlers
 from .logging_setup import configure_logging
@@ -31,8 +28,10 @@ from .migrate import upgrade_to_head
 from .security.crypto import FieldCipher
 from .security.ratelimit import RateLimiter
 from .services.email import Mailer, make_mailer
+from .web import install_web, script_hashes
 
 API_V1 = "/api/v1"
+WEB_DIR = SERVICE_ROOT.parent.parent / "web"
 
 
 def create_app(
@@ -90,6 +89,7 @@ def create_app(
     app.include_router(v1_router, prefix=API_V1)
     if settings.app_env != "production":
         _install_docs(app)
+    install_web(app, WEB_DIR)  # last: it answers any other top-level path
     return app
 
 
@@ -99,8 +99,7 @@ def _install_docs(app: FastAPI) -> None:
     script, identified by its hash."""
     page = get_swagger_ui_html(openapi_url="/openapi.json", title=app.title, swagger_favicon_url="data:,")
     html = bytes(page.body).decode("utf-8")
-    scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
-    hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in scripts)
+    hashes = " ".join(script_hashes(html))
     csp = (
         f"default-src 'self'; script-src https://cdn.jsdelivr.net {hashes}; "
         "style-src https://cdn.jsdelivr.net 'unsafe-inline'; img-src 'self' data:; object-src 'none'; "

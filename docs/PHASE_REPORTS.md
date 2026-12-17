@@ -53,6 +53,7 @@ One entry per phase, newest last. Each records what was verified, not just what 
   - Rate limits are in-memory.
 
 ## Phase 3: Market data infrastructure
+- **Commit:** `9a00aeb`
 - **Status:** complete, with two sources not verified live (below)
 - **Delivered:** 5 price sources behind one interface, 9 timeframes, validation, duplicate/correction/gap handling, staleness warnings, MSX announcements, background scheduler, market API, CLI commands, `MARKET_DATA.md`
 - **Fixed:** the `/docs` page was blank because the security policy blocked its script
@@ -63,3 +64,12 @@ One entry per phase, newest last. Each records what was verified, not just what 
   - Twelve Data (no key) and MSX prices (not opted in) are tested only with controlled responses
   - Exchange holidays are not modelled
   - News articles are moved to Phase 12
+
+## MAX tab in MSX Lookout (between Phases 3 and 4)
+- **Why:** the owner asked for MAX to be part of Lookout rather than a separate app
+- **Delivered:** a fifth tab (`web/max.js`): sign-in, registration, password reset, MFA, market list and search, price, chart, announcements. The MAX service serves the Lookout page, and `Start MAX.cmd` starts it.
+- **Not included:** signals, paper trading and the AI assistant, which aren't built yet
+- **Security:** injected scripts are blocked by a page policy (own script by hash, libraries by exact URL); text is never inserted as HTML; the sign-in token is dropped when the browser tab closes
+- **Tests:** pytest **150/150**, Deno 51/51
+- **Checked in Edge:** register, confirm, wrong password, sign in, Bitcoin and EUR/USD charts, missing-key message, phone width, sign out. Lookout's Charts tab gave the same result for BKMB before and after. MFA and password-reset screens were not clicked through.
+- **Known limits:** on the public website and in the desktop app the tab only explains how to start MAX

@@ -52,6 +52,7 @@ Status key: **Mitigated** (control in place and tested) · **Partial** (control 
 | T19 | Financial harm | Paper trading mistaken for real trading | No broker code path exists; all simulated values labelled (Phases 8–13) | Mitigated by design; labelling Open until UI |
 | T20 | Supply chain | Vulnerable or compromised dependency | Pinned versions, `pip-audit` in CI, SHA-pinned GitHub Actions | Partial: no hash-pinned lockfile yet |
 | T21 | Info disclosure | `secret.key` lost → MFA secrets unrecoverable | Backup guidance keeps the key with backups | Partial |
+| T22 | Info disclosure | Script injected through Lookout's shared, publicly writable data steals a MAX sign-in | Page policy blocks injected scripts; MAX tab never builds HTML from text; token kept per browser tab | Mitigated |
 
 ## 3. Accepted risks (local-first)
 

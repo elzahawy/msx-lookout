@@ -760,6 +760,37 @@
   .mut { color:var(--muted); font-size:13px; }
   #synced { font-size:12px; color:var(--muted); margin-top:8px; }
   hr { border:none; border-top:1px solid var(--border); margin:16px 0; }
+
+  /* ---- MAX tab (max.js) ---- */
+  .max-title { font-family:'Figtree', sans-serif; font-weight:500; font-size:34px; letter-spacing:-.03em; line-height:1.1; }
+  .max-price { font-size:52px; margin-top:14px; }
+  .max-gap { margin-top:34px; }
+  .max-tabs { flex-wrap:wrap; gap:8px 22px; margin:24px 0 8px; }
+  .max-form { max-width:360px; margin-top:30px; }
+  .max-form .field { margin-bottom:18px; }
+  .max-form label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .max-form input {
+    width:100%; padding:9px 2px; font:inherit; font-size:16px; color:var(--text); background:transparent;
+    border:none; border-bottom:1px solid var(--border2); border-radius:0; outline:none;
+  }
+  .max-form input:focus { border-bottom-color:var(--accent); }
+  .max-msg { font-size:13.5px; line-height:1.5; color:var(--text2); margin-bottom:16px; overflow-wrap:anywhere; }
+  .max-msg:empty { display:none; }
+  .max-links { display:flex; flex-wrap:wrap; gap:10px 22px; margin-top:24px; }
+  .max-row {
+    display:flex; align-items:center; gap:16px; width:100%; padding:16px 0; text-align:left; font:inherit; color:var(--text);
+    background:none; border:none; border-bottom:1px solid var(--border); cursor:pointer;
+  }
+  .max-row:hover b { color:var(--accent); }
+  .max-row .main { flex:1; min-width:0; }
+  .max-row b { display:block; font-weight:600; font-size:16px; margin-bottom:3px; }
+  .max-tag { flex:none; font-weight:600; font-size:9.5px; letter-spacing:.1em; color:var(--muted); }
+  .max-news { padding:14px 0; border-bottom:1px solid var(--border); font-size:14.5px; line-height:1.45; }
+  .max-news a { color:var(--text); text-decoration:none; } .max-news a:hover { color:var(--accent); }
+  .max-news .mut { display:block; margin-top:4px; }
+  .max-warn { font-size:13.5px; line-height:1.45; padding:10px 14px; margin-top:12px; border-radius:12px; background:rgba(201,133,0,.14); color:var(--text); }
+  #max-chart { height:420px; margin-bottom:12px; }
+  #max-root .btn-pill:focus-visible, #max-root button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 </style>
 </head>
 <body>
@@ -809,6 +840,7 @@
   <button id="tb-browse">Browse</button>
   <button id="tb-compare">Compare</button>
   <button id="tb-charts">Charts</button>
+  <button id="tb-max">MAX</button>
 </nav>
 </div>
 <div id="update-banner"><span id="update-banner-text">Update ready</span><button class="btn-pill" id="update-restart-btn">Restart now</button></div>
@@ -1022,6 +1054,10 @@
     <div id="chart-wrap"><div id="chart"></div><div id="chart-tip"></div></div>
     <p class="mut" id="ch-note"></p>
   </section>
+  <section id="tab-max">
+    <div class="kicker">MAX · MARKET ANALYSIS EXPERT</div>
+    <div id="max-root"></div>
+  </section>
 </main>
 <div id="overlay"></div>
 <div id="modal"></div>
@@ -1133,6 +1169,7 @@
 // the Supabase API base
 var API = 'https://vmgtlszxilzrwcalmtrc.supabase.co/functions/v1/app';
 var $ = function (id) { return document.getElementById(id); };
+var TABS = ['home', 'browse', 'compare', 'charts', 'max'];
 function dataHeaders() { return { 'Content-Type': 'application/json' }; }
 localStorage.removeItem('msx-opkey'); // the old operator key is no longer used; don't leave it on disk
 var state = null, chPicker = null, myTickerSet = {}, myPositions = [];
@@ -1563,7 +1600,7 @@ function showSync() {}
 function hideSync() {}
 function refreshActiveTab() {
   flushQueue(); // reconnected — replay any writes captured while offline
-  var t = ['home', 'browse', 'compare', 'charts'].filter(function (o) { return $('tb-' + o).classList.contains('on'); })[0];
+  var t = TABS.filter(function (o) { return $('tb-' + o).classList.contains('on'); })[0];
   showSync();
   if (t === 'home') loadHome().then(hideSync, hideSync);
   else if (t === 'browse') loadBrowse().then(hideSync, hideSync);
@@ -1743,10 +1780,10 @@ function getCategorical() {
 
 // tabs
 var browseRows = null;
-['home', 'browse', 'compare', 'charts'].forEach(function (t) {
+TABS.forEach(function (t) {
   $('tb-' + t).onclick = function () {
     window.scrollTo(0, 0);
-    ['home', 'browse', 'compare', 'charts'].forEach(function (o) {
+    TABS.forEach(function (o) {
       $('tb-' + o).classList.toggle('on', o === t);
       $('tab-' + o).classList.toggle('on', o === t);
     });
@@ -1754,6 +1791,7 @@ var browseRows = null;
     if (t === 'browse' && !browseRows) loadBrowse();
     if (t === 'compare') loadWeeks();
     if (t === 'charts') initCharts();
+    if (t === 'max' && window.MaxTab) window.MaxTab.show(); // max.js
   };
 });
 
@@ -3254,5 +3292,6 @@ loadAppSettings();
 renderConn();
 flushQueue(); // replay anything left queued from a previous session
 </script>
+<script src="max.js"></script>
 </body>
 </html>

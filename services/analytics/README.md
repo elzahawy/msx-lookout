@@ -15,6 +15,7 @@ copy .env.example .env
 
 - The database (`data/max.db`) is created and migrated automatically.
 - In development, emails (verification, password reset) are written to `data/outbox/*.json` instead of being sent. Open the newest file to get the link.
+- MSX Lookout with the MAX tab: http://127.0.0.1:8100. After this first setup, double-click `Start MAX.cmd` in the repo root.
 - API docs: http://127.0.0.1:8100/docs (disabled when `MAX_APP_ENV=production`).
 
 ## Operator commands
@@ -32,6 +33,7 @@ copy .env.example .env
 | Health | `GET /api/v1/health`, `GET /api/v1/ready` |
 | Auth | `POST /auth/register`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/login`, `/auth/login/mfa`, `/auth/logout`, `/auth/logout-all`, `/auth/password/forgot`, `/auth/password/reset`, `/auth/password/change`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable`; `GET/DELETE /auth/sessions` |
 | Me | `GET /me`; `GET/PATCH /me/settings`; `GET/POST/DELETE /me/watchlist`; `GET/POST/DELETE /me/alerts` |
+| Market | `GET /market/sources`, `/instruments`, `/candles`, `/price`, `/announcements`; admin: `POST /market/ingest`, `GET /market/ingestion-runs`. See [MARKET_DATA.md](../../docs/MARKET_DATA.md) |
 | Admin | `GET /admin/users`, `PATCH /admin/users/{id}/role`, `GET /admin/audit` |
 
 All routes are under `/api/v1`. Authenticate with `Authorization: Bearer <token>` from `/auth/login`.
