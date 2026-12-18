@@ -91,7 +91,7 @@
   // Keeps every digit the source gave (prices arrive as text) and only adds separators.
   function price(text) {
     if (text == null) return '—';
-    const [whole, frac] = text.split('.');
+    const [whole, frac] = String(text).split('.');
     return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (frac ? '.' + frac.replace(/0+$/, '').padEnd(2, '0') : '');
   }
 
@@ -138,7 +138,7 @@
 
   function renderSignIn(note) {
     newView(
-      ...heading('Sign in to MAX', 'Prices, charts and company news in one place.'),
+      ...heading('Sign in to MAX', 'Prices, candle charts, news and the MAX assistant, which looks at the markets for you and can read its findings aloud.'),
       form(
         [EMAIL, ['password', 'Password', 'password', 'current-password']],
         'Sign in',
@@ -227,12 +227,14 @@
       });
       tabs.append(b);
     }
+    const brief = el('div', { class: 'max-brief' });
     const id = newView(
       ...heading('Markets'),
+      brief,
       el(
         'div',
         { class: 'max-links' },
-        el('button', { class: 'btn-pill', type: 'button', text: 'Ask MAX', onclick: () => renderChat() }),
+        el('button', { class: 'btn-pill', type: 'button', text: 'Ask MAX a question', onclick: () => renderChat() }),
         el('button', { class: 'btn-inline', type: 'button', text: 'My journal', onclick: renderJournal }),
         el('button', { class: 'btn-inline', type: 'button', text: 'Alerts' + (unread ? ' (' + unread + ' new)' : ''), onclick: renderAlerts }),
       ),
@@ -249,6 +251,7 @@
       ),
     );
     list.append(el('p', { class: 'mut', text: 'Loading…' }));
+    fillBriefing(brief, id);
     try {
       instruments = await call('/market/instruments');
       if (id !== viewId) return;
@@ -351,7 +354,8 @@
         : 'No price available.';
       warn(p.warnings);
       if (p.price) extras.append(alertForm(i, Number(p.bid || p.price)));
-      if (i.tradingview) extras.append(tradingView(i));
+      // with no MAX prices (e.g. gold before a Twelve Data key is added) the TradingView candles open straight away
+      if (i.tradingview) extras.append(tradingView(i, !p.price));
       if (p.price) select('1d');
       else {
         tabs.remove();
@@ -464,7 +468,7 @@
 
   // TradingView's own chart page in a frame. It can't see MAX's page or the sign-in. It loads
   // only on request, because TradingView then learns the viewer's IP address and the symbol.
-  function tradingView(i) {
+  function tradingView(i, openNow) {
     const box = el('div');
     const open = el('button', { class: 'btn-inline max-ask', type: 'button', text: 'Show the TradingView chart' });
     open.addEventListener('click', () => {
@@ -488,6 +492,7 @@
       );
     });
     box.append(open, el('p', { class: 'mut', text: 'It has live prices and drawing tools. TradingView will see your IP address and which market you open.' }));
+    if (openNow) open.click();
     return box;
   }
 
@@ -575,8 +580,20 @@
           show(e);
         }
       });
+      const voice = el('input', { type: 'checkbox', id: 'max-voice' });
+      voice.checked = settings.speak_aloud;
+      voice.addEventListener('change', async () => {
+        try {
+          await call('/me/settings', { speak_aloud: voice.checked }, 'PATCH');
+          if (!voice.checked) hush();
+        } catch (e) {
+          voice.checked = !voice.checked;
+          show(e);
+        }
+      });
       ways.replaceChildren(
         el('label', { class: 'max-check' }, mail, 'Email me when a price alert fires'),
+        canSpeak ? el('label', { class: 'max-check' }, voice, 'Read the market briefing aloud when I open MAX') : '',
         settings.email_ready ? '' : el('p', { class: 'mut', text: 'Email is not set up on this PC yet, so messages are only saved as files in services/analytics/data/outbox.' }),
       );
       if (!('Notification' in window)) return;
@@ -675,6 +692,126 @@
     timer = setTimeout(poll, 30000);
   }
 
+  // ---------- briefing and voice ----------
+  // Reading aloud uses the browser's own voice: nothing is sent anywhere for it.
+  const canSpeak = 'speechSynthesis' in window;
+  function plain(text) {
+    return text.replace(/\s*\[E\d+\]/g, '').replace(/\*\*/g, '').replace(/^\s*[-*•#]+\s*/gm, '').replace(/[ \t]+/g, ' ').trim();
+  }
+  function speak(text) {
+    if (!canSpeak) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(plain(text));
+    u.lang = /[\u0600-\u06FF]/.test(text) ? 'ar' : 'en';
+    u.rate = 1;
+    speechSynthesis.speak(u);
+  }
+  function hush() {
+    if (canSpeak) speechSynthesis.cancel();
+  }
+  function voiceButtons(text) {
+    if (!canSpeak) return el('span');
+    return el(
+      'div',
+      { class: 'max-links' },
+      el('button', { class: 'btn-inline', type: 'button', text: '🔊 Read aloud', onclick: () => speak(text) }),
+      el('button', { class: 'btn-inline', type: 'button', text: '■ Stop', onclick: hush }),
+    );
+  }
+
+  const pct = (x) => (x == null ? '–' : (x > 0 ? '+' : '') + x.toFixed(2) + '%');
+  // Spoken summary of the free overview, made from the numbers on screen only
+  function overviewWords(rows) {
+    const ok = rows.filter((r) => r.ok);
+    if (!ok.length) return 'I have no prices to look at yet.';
+    return 'Here is the market at the last close. ' + ok.map((r) => r.name + ', ' + (r.change_pct == null ? 'no change figure' : (r.change_pct >= 0 ? 'up ' : 'down ') + Math.abs(r.change_pct).toFixed(1) + ' percent') + ', trend ' + r.trend + '.').join(' ');
+  }
+
+  let briefedThisPage = false; // speak automatically once per page load, not on every return to Markets
+  async function fillBriefing(box, id) {
+    const table = el('div', { class: 'max-list' });
+    const ai = el('div', { class: 'max-brief-ai' });
+    const voice = el('div');
+    box.replaceChildren(
+      el('div', { class: 'kicker', text: 'MAX market briefing' }),
+      el('p', { class: 'mut', text: 'Daily candles, worked out by MAX on this PC (no AI). Not financial advice.' }),
+      table,
+      voice,
+      ai,
+    );
+    table.append(el('p', { class: 'mut', text: 'Looking at the markets…' }));
+    let settings = { speak_aloud: false };
+    let rows = [];
+    try {
+      [rows, settings] = await Promise.all([call('/market/overview'), call('/me/settings')]);
+    } catch (e) {
+      if (id === viewId) failed(e, (m) => table.replaceChildren(el('p', { class: 'mut', text: m })));
+      return;
+    }
+    if (id !== viewId) return;
+    table.replaceChildren(
+      ...rows.map((r) =>
+        el(
+          'button',
+          { class: 'max-row', type: 'button', onclick: () => openSymbol(r.symbol) },
+          el('span', { class: 'main' }, el('b', { text: r.name }), el('span', { class: 'mut', text: r.ok ? price(r.last_close) + ' ' + r.currency + ' · ' + day(r.closed_at) + (r.status === 'stale' ? ' · OUT OF DATE' : '') : 'no data right now' })),
+          el('span', { class: 'max-tag', text: r.ok ? pct(r.change_pct) + ' · ' + r.trend.toUpperCase() + (r.rsi_14 == null ? '' : ' · RSI ' + Math.round(r.rsi_14)) : '–' }),
+        )
+      ),
+    );
+    if (!rows.length) table.append(el('p', { class: 'mut', text: 'No markets with prices yet.' }));
+    let words = overviewWords(rows);
+    voice.replaceChildren(voiceButtons(words));
+    const auto = settings.speak_aloud && !briefedThisPage;
+
+    let status = null;
+    try {
+      status = await call('/assistant/status');
+    } catch {
+      // the table above still works without the assistant
+    }
+    if (id !== viewId) return;
+    if (!status?.available) {
+      ai.replaceChildren(
+        el('p', { class: 'mut', text: 'The AI part of the briefing is off: it needs an Anthropic API key in services/analytics/.env (MAX_ANTHROPIC_API_KEY). The table above works without it.' }),
+      );
+      if (auto && rows.length) {
+        briefedThisPage = true;
+        speak(words);
+      }
+      return;
+    }
+    ai.replaceChildren(el('p', { class: 'mut', role: 'status', text: 'MAX is writing today\'s briefing. This can take a minute…' }));
+    try {
+      const r = await call('/assistant/briefing', {});
+      if (id !== viewId) return;
+      words = r.answer.text;
+      ai.replaceChildren(
+        el('div', { class: 'kicker max-gap', text: r.cached ? 'AI briefing (from earlier, renewed every 4 hours)' : 'AI briefing' }),
+        answerNode(r.answer, 'Market briefing'),
+        el('button', { class: 'btn-inline', type: 'button', text: 'Ask a follow-up question', onclick: () => renderChat(r.conversation_id) }),
+      );
+      if (r.answer.status !== 'failed') voice.replaceChildren(); // the answer has its own Read aloud button
+      else words = overviewWords(rows);
+    } catch (e) {
+      if (id === viewId) failed(e, (m) => ai.replaceChildren(el('p', { class: 'max-warn', text: m })));
+    }
+    if (auto && id === viewId) {
+      briefedThisPage = true;
+      speak(words);
+    }
+  }
+
+  async function openSymbol(symbol) {
+    try {
+      instruments = instruments || (await call('/market/instruments'));
+      const i = instruments.find((x) => x.symbol === symbol);
+      if (i) renderInstrument(i);
+    } catch (e) {
+      failed(e, () => {});
+    }
+  }
+
   // ---------- assistant ----------
   // Shows the model's text: paragraphs, "- " bullets and **bold**. Everything else stays plain text.
   function rich(text) {
@@ -741,7 +878,7 @@
         failed(e, (t) => (save.textContent = t));
       }
     });
-    box.append(save);
+    box.append(save, voiceButtons(m.text));
     return box;
   }
 
@@ -912,6 +1049,7 @@
   async function signOut() {
     await call('/auth/logout', {}).catch(() => {}); // the token is dropped here either way
     sessionStorage.removeItem(TOKEN);
+    hush();
     badge(0);
     renderSignIn();
   }

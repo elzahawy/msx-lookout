@@ -3,6 +3,8 @@ signed-in user; someone else's id looks exactly like one that doesn't exist."""
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
@@ -13,6 +15,8 @@ from ...deps import get_db, get_meta, get_user
 from ...errors import AppError
 from ...market.views import iso
 from ...models import ChatMessage, Conversation, JournalEntry, User
+from ...models.base import utcnow
+from ...quant.overview import overview_symbols
 from ...services.audit import RequestMeta
 from ...services.user_data import normalize_symbol
 
@@ -87,6 +91,58 @@ def ask(
     if answer is None:  # the conversation was deleted in the meantime
         raise AppError(404, "not_found", "conversation not found")
     return {"conversation_id": conversation_id, "answer": message_view(answer)}
+
+
+BRIEFING = "Market briefing"
+BRIEFING_EVERY = timedelta(hours=4)
+BRIEFING_QUESTION = (
+    "Give me a short market briefing for today. Look up the analysis of each of these: {symbols}. "
+    "For each, say in one or two plain sentences what the price has been doing and what to watch next, with "
+    "the level that matters. Then sum up in one sentence. Mention any data that is out of date. "
+    "Keep it under 200 words, with no tables; it will also be read aloud."
+)
+
+
+@router.post("/assistant/briefing")
+def briefing(
+    user: User = Depends(get_user),
+    meta: RequestMeta = Depends(get_meta),
+    db: Session = Depends(get_db, scope="function"),
+    a: Assistant = Depends(get_assistant),
+):
+    """The AI's market briefing. Made at most once every 4 hours per user; otherwise the
+    latest one is returned, so opening MAX often doesn't cost more."""
+    recent = db.scalar(
+        select(Conversation)
+        .where(
+            Conversation.user_id == user.id,
+            Conversation.title.startswith(BRIEFING),
+            Conversation.created_at > utcnow() - BRIEFING_EVERY,
+        )
+        .order_by(Conversation.created_at.desc())
+        .limit(1)
+    )
+    if recent is not None:
+        answer = db.scalar(
+            select(ChatMessage)
+            .where(ChatMessage.conversation_id == recent.id, ChatMessage.role == "assistant")
+            .order_by(ChatMessage.id.desc())
+            .limit(1)
+        )
+        if answer is not None and answer.status == "ok":
+            return {"conversation_id": recent.id, "answer": message_view(answer), "cached": True}
+    db.commit()  # free this request's connection; the model can take minutes
+    symbols = overview_symbols(a.market, user.id)
+    if not symbols:
+        raise AppError(409, "no_markets", "MAX has no prices for any market yet")
+    question = BRIEFING_QUESTION.format(symbols=", ".join(symbols))
+    conversation_id, message_id = a.ask(
+        user.id, question, None, meta, title=f"{BRIEFING} {utcnow():%Y-%m-%d %H:%M} UTC"
+    )
+    answer = db.get(ChatMessage, message_id)
+    if answer is None:
+        raise AppError(404, "not_found", "conversation not found")
+    return {"conversation_id": conversation_id, "answer": message_view(answer), "cached": False}
 
 
 @router.get("/assistant/conversations")

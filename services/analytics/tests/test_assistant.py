@@ -10,6 +10,7 @@ from datetime import timedelta
 
 import httpx2
 import pytest
+from sqlalchemy import update
 
 from max_analytics.ai import provider as prov
 from max_analytics.ai.assistant import MAX_ROUNDS, SYSTEM
@@ -17,7 +18,7 @@ from max_analytics.ai.grounding import check_answer
 from max_analytics.ai.provider import AiError, ClaudeProvider, PastAnswer, Reply, Results, ToolCall, User
 from max_analytics.ai.tools import TOOLS, Toolbox, ToolError
 from max_analytics.market.providers import ProviderError
-from max_analytics.models import AuditLog
+from max_analytics.models import AuditLog, Conversation
 from max_analytics.models.base import utcnow
 
 from .conftest import Harness, make_settings
@@ -385,3 +386,54 @@ def test_claude_connection_problems_and_stop_reasons():
 def test_other_anthropic_credentials_on_this_pc_are_ignored(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "someone-elses")
     assert ClaudeProvider(make_settings()).unavailable_reason
+
+
+# ---- briefing and overview -----------------------------------------------------------------
+BRIEF = "/api/v1/assistant/briefing"
+
+
+def test_briefing_is_made_at_most_every_four_hours(make):
+    h = make(looks_up("get_analysis", symbol=BTC, timeframe="1d"), says("Bitcoin closed at 100 [E1]."))
+    first = h.client.post(BRIEF, headers=h.alice).json()
+    assert first["cached"] is False and first["answer"]["status"] == "ok"
+    assert BTC in h.llm.seen[0][-1].text  # the question names the markets to look at
+    calls = len(h.llm.seen)
+    again = h.client.post(BRIEF, headers=h.alice).json()
+    assert again["cached"] is True and again["answer"] == first["answer"] and len(h.llm.seen) == calls
+    with h.app.state.database.transaction() as db:
+        db.execute(update(Conversation).values(created_at=utcnow() - timedelta(hours=5)))
+    assert h.client.post(BRIEF, headers=h.alice).json()["cached"] is False
+    titles = [c["title"] for c in h.client.get("/api/v1/assistant/conversations", headers=h.alice).json()]
+    assert len(titles) == 2 and all(t.startswith("Market briefing") for t in titles)
+
+
+def test_failed_briefing_is_not_reused(make):
+    h = make(AiError("down"), says("Hi"))
+    assert h.client.post(BRIEF, headers=h.alice).json()["answer"]["status"] == "failed"
+    assert h.client.post(BRIEF, headers=h.alice).json()["cached"] is False
+
+
+def test_briefing_is_private_and_needs_a_key(make, harness_factory):
+    h = make(says("Hi"))
+    h.client.post(BRIEF, headers=h.alice)
+    assert h.client.post(BRIEF, headers=h.user("bob@example.com")).json()["cached"] is False
+    plain = harness_factory(providers={})
+    assert plain.client.post(BRIEF, headers=plain.user("c@example.com")).status_code in (409, 503)
+
+
+def test_free_overview_puts_the_watchlist_first_and_skips_markets_without_prices(make):
+    h = make(says("Hi"))
+    h.client.post("/api/v1/me/watchlist", headers=h.alice, json={"symbol": "CRYPTO:SOLUSDT"})
+    rows = h.client.get("/api/v1/market/overview", headers=h.alice).json()
+    symbols = [r["symbol"] for r in rows]
+    assert symbols[:2] == ["CRYPTO:SOLUSDT", BTC]
+    assert not any(s.startswith(("METAL:", "FX:")) for s in symbols)  # no source in this test
+    btc = rows[1]
+    assert btc["ok"] and btc["last_close"] == 100 and btc["trend"] and "status" in btc
+
+
+def test_speak_aloud_setting(make):
+    h = make(says("Hi"))
+    assert h.client.get("/api/v1/me/settings", headers=h.alice).json()["speak_aloud"] is True
+    r = h.client.patch("/api/v1/me/settings", headers=h.alice, json={"speak_aloud": False})
+    assert r.json()["speak_aloud"] is False

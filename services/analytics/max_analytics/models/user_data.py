@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, ForeignKey, String, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, String, UniqueConstraint, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, DecimalString, UTCDateTime, new_id, utcnow
@@ -48,4 +48,6 @@ class UserSettings(Base):
     base_currency: Mapped[str] = mapped_column(String(3), default="USD")
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Muscat")
     email_notifications: Mapped[bool] = mapped_column(Boolean, default=False)
+    # the page reads briefings aloud with the browser's own voice; nothing leaves the PC
+    speak_aloud: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)

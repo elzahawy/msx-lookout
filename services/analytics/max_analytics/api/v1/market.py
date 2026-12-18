@@ -17,6 +17,7 @@ from ...market.tradingview import chart_for
 from ...market.views import iso, num, price_view
 from ...models import Candle, CorporateAction, IngestionRun, Instrument, User
 from ...quant.analysis import analyse_symbol
+from ...quant.overview import overview as market_overview
 from ...services import audit
 from ...services.audit import RequestMeta
 
@@ -227,3 +228,9 @@ def ingestion_runs(
     if status:
         q = q.where(IngestionRun.status == status)
     return [{"symbol": sym, **run_view(r)} for r, sym in db.execute(q)]
+
+
+@router.get("/overview")
+def overview(user: User = Depends(get_user), m: MarketDataService = Depends(get_market)):
+    """Your watchlist and the main markets at a glance, from the analysis engine. No AI."""
+    return market_overview(m, user.id)

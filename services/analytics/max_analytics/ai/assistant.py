@@ -106,7 +106,9 @@ class Assistant:
         return max(0, self.per_day - (used or 0))
 
     # ---- asking ------------------------------------------------------------------------
-    def ask(self, user_id: str, question: str, conversation_id: str | None, meta: RequestMeta) -> tuple[str, int]:
+    def ask(
+        self, user_id: str, question: str, conversation_id: str | None, meta: RequestMeta, title: str | None = None
+    ) -> tuple[str, int]:
         """Answer and store. Returns (conversation id, id of the stored answer)."""
         question = question.strip()
         if not question:
@@ -120,12 +122,14 @@ class Assistant:
         try:
             if self.questions_left(user_id) == 0:
                 raise AppError(429, "ai_limit", f"you have used today's {self.per_day} questions")
-            return self._ask(user_id, question, conversation_id, meta)
+            return self._ask(user_id, question, conversation_id, meta, title)
         finally:
             with self._guard:
                 self._busy.discard(user_id)
 
-    def _ask(self, user_id: str, question: str, conversation_id: str | None, meta: RequestMeta) -> tuple[str, int]:
+    def _ask(
+        self, user_id: str, question: str, conversation_id: str | None, meta: RequestMeta, title: str | None
+    ) -> tuple[str, int]:
         with self.database.transaction() as db:
             if conversation_id:
                 conv = db.scalar(
@@ -139,7 +143,7 @@ class Assistant:
                     )
                 )
             else:
-                conv = Conversation(user_id=user_id, title=" ".join(question.split())[:80])
+                conv = Conversation(user_id=user_id, title=(title or " ".join(question.split()))[:80])
                 db.add(conv)
                 db.flush()
                 past = []

@@ -44,6 +44,7 @@ class SettingsIn(Strict):
     base_currency: str | None = Field(default=None, max_length=3)
     timezone: str | None = Field(default=None, max_length=64)
     email_notifications: bool | None = None
+    speak_aloud: bool | None = None
 
 
 def user_view(u: User) -> dict:
@@ -83,6 +84,7 @@ def settings_view(s: UserSettings, request: Request) -> dict:
         "base_currency": s.base_currency,
         "timezone": s.timezone,
         "email_notifications": s.email_notifications,
+        "speak_aloud": s.speak_aloud,
         # false: emails are only saved as files on this PC
         "email_ready": request.app.state.settings.email_backend == "smtp",
     }

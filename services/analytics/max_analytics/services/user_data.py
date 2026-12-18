@@ -140,5 +140,7 @@ class UserDataService:
             row.timezone = tz
         if "email_notifications" in changes:
             row.email_notifications = bool(changes["email_notifications"])
+        if "speak_aloud" in changes:
+            row.speak_aloud = bool(changes["speak_aloud"])
         audit.record(self.db, "settings.updated", user_id=self.user.id, meta=self.meta, fields=",".join(changes))
         return row

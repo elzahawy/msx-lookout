@@ -128,3 +128,18 @@ One entry per phase, newest last. Each records what was verified, not just what 
 - **Known issues:**
   - alerts work only while MAX runs and the PC is awake
   - one test run during which the PC went to sleep had 3 failures; four runs on an awake PC passed. The failing tests weren't recorded; the likely cause is the clock jumping during sleep.
+
+## Between phases: market briefing, reading aloud, easier to find
+- **Status:** built and tested with a stand-in for the AI. **The real AI briefing hasn't been tried**, because there is no API key yet.
+- **Asked for:** the AI couldn't be found, it should look at the market by itself and talk, and gold and USD charts were missing.
+- **Delivered:**
+  - briefing card at the top of Markets: a free table worked out on this PC, plus an AI briefing renewed at most every 4 hours
+  - read aloud with the browser's voice, on by default, can be switched off, plus Read aloud and Stop on every answer
+  - the sign-in screen says what MAX does; a larger "Ask MAX a question" button
+  - markets without MAX prices (gold before a Twelve Data key) open the TradingView candle chart straight away
+- **Not done, on purpose:** trading with real money. The project rules allow only virtual money (paper trading, Phase 8).
+- **Database changes:** 1 column, `user_settings.speak_aloud` (migration `0005`)
+- **Fixed:** the price formatter crashed on numbers, and the overview crashed when a price source wasn't set up at all. Tests and the browser check found these.
+- **Tests:** pytest **256/256**, Deno 51/51; new tests for the 4-hour reuse, failed briefings, other users, a missing key, the overview order and the voice setting
+- **Checked in Edge with live prices (2026-12-18):** the briefing appeared and was read aloud once; it was reused without speaking again; Read aloud; the gold chart; switching the voice off; phone width.
+- **Not verified:** how the voices sound. The browser check replaced the voice with a recorder.
