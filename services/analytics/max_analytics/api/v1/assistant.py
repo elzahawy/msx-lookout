@@ -77,7 +77,7 @@ def ask(
     body: AskIn,
     user: User = Depends(get_user),
     meta: RequestMeta = Depends(get_meta),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     a: Assistant = Depends(get_assistant),
 ):
     """Can take up to a few minutes. If the model fails, the stored answer has status "failed"."""
@@ -90,7 +90,7 @@ def ask(
 
 
 @router.get("/assistant/conversations")
-def conversations(user: User = Depends(get_user), db: Session = Depends(get_db)):
+def conversations(user: User = Depends(get_user), db: Session = Depends(get_db, scope="function")):
     rows = db.scalars(
         select(Conversation).where(Conversation.user_id == user.id).order_by(Conversation.updated_at.desc()).limit(100)
     )
@@ -98,14 +98,16 @@ def conversations(user: User = Depends(get_user), db: Session = Depends(get_db))
 
 
 @router.get("/assistant/conversations/{conversation_id}")
-def conversation(conversation_id: str, user: User = Depends(get_user), db: Session = Depends(get_db)):
+def conversation(conversation_id: str, user: User = Depends(get_user), db: Session = Depends(get_db, scope="function")):
     conv = _own_conversation(db, user, conversation_id)
     rows = db.scalars(select(ChatMessage).where(ChatMessage.conversation_id == conv.id).order_by(ChatMessage.id))
     return {"id": conv.id, "title": conv.title, "messages": [message_view(m) for m in rows]}
 
 
 @router.delete("/assistant/conversations/{conversation_id}")
-def delete_conversation(conversation_id: str, user: User = Depends(get_user), db: Session = Depends(get_db)):
+def delete_conversation(
+    conversation_id: str, user: User = Depends(get_user), db: Session = Depends(get_db, scope="function")
+):
     db.delete(_own_conversation(db, user, conversation_id))
     return {"status": "deleted"}
 
@@ -124,7 +126,9 @@ def journal_view(j: JournalEntry) -> dict:
 
 @router.get("/journal")
 def journal(
-    limit: int = Query(default=100, ge=1, le=500), user: User = Depends(get_user), db: Session = Depends(get_db)
+    limit: int = Query(default=100, ge=1, le=500),
+    user: User = Depends(get_user),
+    db: Session = Depends(get_db, scope="function"),
 ):
     rows = db.scalars(
         select(JournalEntry)
@@ -136,7 +140,7 @@ def journal(
 
 
 @router.post("/journal", status_code=201)
-def add_journal(body: JournalIn, user: User = Depends(get_user), db: Session = Depends(get_db)):
+def add_journal(body: JournalIn, user: User = Depends(get_user), db: Session = Depends(get_db, scope="function")):
     count = db.scalar(select(func.count()).select_from(JournalEntry).where(JournalEntry.user_id == user.id))
     if (count or 0) >= MAX_JOURNAL:
         raise AppError(409, "limit_reached", f"a journal holds at most {MAX_JOURNAL} entries")
@@ -161,7 +165,7 @@ def add_journal(body: JournalIn, user: User = Depends(get_user), db: Session = D
 
 
 @router.delete("/journal/{entry_id}")
-def delete_journal(entry_id: str, user: User = Depends(get_user), db: Session = Depends(get_db)):
+def delete_journal(entry_id: str, user: User = Depends(get_user), db: Session = Depends(get_db, scope="function")):
     entry = db.scalar(select(JournalEntry).where(JournalEntry.id == entry_id, JournalEntry.user_id == user.id))
     if entry is None:
         raise AppError(404, "not_found", "journal entry not found")

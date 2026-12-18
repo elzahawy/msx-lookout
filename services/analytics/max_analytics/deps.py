@@ -20,7 +20,8 @@ def get_settings_dep(request: Request) -> Settings:
 
 
 def get_db(request: Request) -> Iterator[Session]:
-    """One session per request.
+    """One session per request. Always use it as Depends(get_db, scope="function"): that commits
+    before the answer is sent, so "done" really means saved.
 
     Commits on success AND on expected AppErrors: a rejected login must still persist its
     failed-attempt counter and audit row. Rolls back on anything unexpected.
@@ -47,7 +48,7 @@ def get_meta(request: Request) -> RequestMeta:
     return RequestMeta(ip=client_ip(request), user_agent=request.headers.get("user-agent"))
 
 
-def get_auth(request: Request, db: Session = Depends(get_db)) -> AuthService:
+def get_auth(request: Request, db: Session = Depends(get_db, scope="function")) -> AuthService:
     st = request.app.state
     return AuthService(db, st.settings, st.cipher, st.mailer)
 
@@ -63,7 +64,9 @@ def get_principal(request: Request, auth: AuthService = Depends(get_auth)) -> Pr
     scheme, _, token = header.partition(" ")
     if scheme.lower() != "bearer" or not token or len(token) > 200:
         raise AppError(401, "unauthorized", "sign in required")
-    found = auth.authenticate(token.strip())
+    # automatic polling by an open page must not keep the session alive
+    background = request.headers.get("x-max-background") == "1"
+    found = auth.authenticate(token.strip(), extend=not background)
     if found is None:
         raise AppError(401, "unauthorized", "session expired or invalid; sign in again")
     return Principal(*found)

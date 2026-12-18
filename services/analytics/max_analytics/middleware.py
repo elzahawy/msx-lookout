@@ -20,6 +20,8 @@ from .errors import error_body
 from .logging_setup import request_id_var
 
 log = logging.getLogger("max_analytics.access")
+# the last part of a webhook address is a secret
+_SECRET_PATH = re.compile(r"(/webhooks/[^/]+/).+")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 # Strict by default. Pages that embed third-party widgets (TradingView) extend this
@@ -50,7 +52,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 "request",
                 extra={
                     "method": request.method,
-                    "path": request.url.path,
+                    "path": _SECRET_PATH.sub(r"\1[hidden]", request.url.path),
                     "status": status,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },

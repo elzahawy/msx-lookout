@@ -1,5 +1,6 @@
 """All models are imported here so Base.metadata is complete (Alembic and tests rely on it)."""
 
+from .alerts import Notification, WebhookKey
 from .assistant import ChatMessage, Conversation, JournalEntry
 from .auth import AuditLog, AuthSession, EmailToken, RecoveryCode, User
 from .base import Base
@@ -18,10 +19,12 @@ __all__ = [
     "IngestionRun",
     "Instrument",
     "JournalEntry",
+    "Notification",
     "PriceAlert",
     "Quote",
     "RecoveryCode",
     "User",
     "UserSettings",
     "WatchlistItem",
+    "WebhookKey",
 ]

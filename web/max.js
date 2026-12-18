@@ -50,8 +50,8 @@
     }
   }
 
-  async function call(path, body, method) {
-    const headers = {};
+  async function call(path, body, method, background) {
+    const headers = background ? { 'X-Max-Background': '1' } : {}; // doesn't count as activity
     const token = sessionStorage.getItem(TOKEN);
     if (token) headers.Authorization = 'Bearer ' + token;
     if (body) headers['Content-Type'] = 'application/json';
@@ -131,6 +131,8 @@
 
   function signedIn(answer) {
     sessionStorage.setItem(TOKEN, answer.token);
+    known = null;
+    poll();
     renderMarkets();
   }
 
@@ -232,6 +234,7 @@
         { class: 'max-links' },
         el('button', { class: 'btn-pill', type: 'button', text: 'Ask MAX', onclick: () => renderChat() }),
         el('button', { class: 'btn-inline', type: 'button', text: 'My journal', onclick: renderJournal }),
+        el('button', { class: 'btn-inline', type: 'button', text: 'Alerts' + (unread ? ' (' + unread + ' new)' : ''), onclick: renderAlerts }),
       ),
       el('div', { class: 'cmd-search' }, search),
       tabs,
@@ -302,6 +305,7 @@
     const chartBox = el('div', { id: 'max-chart' });
     const note = el('p', { class: 'mut' });
     const study = el('div');
+    const extras = el('div');
     const tabs = el('div', { class: 'tpick-toggle max-tabs' });
     const intraday = !['ecb', 'msx'].includes(i.source);
     const id = newView(
@@ -320,6 +324,7 @@
       tabs,
       chartBox,
       note,
+      extras,
       study,
       i.note && el('p', { class: 'mut', text: i.note }),
     );
@@ -345,6 +350,8 @@
         ? [kind, when(p.price_at), 'source: ' + p.source, p.bid && 'bid ' + price(p.bid) + ' / ask ' + price(p.ask)].filter(Boolean).join(' · ')
         : 'No price available.';
       warn(p.warnings);
+      if (p.price) extras.append(alertForm(i, Number(p.bid || p.price)));
+      if (i.tradingview) extras.append(tradingView(i));
       if (p.price) select('1d');
       else {
         tabs.remove();
@@ -453,6 +460,219 @@
     const s = kcThemeStyles();
     if (flat) s.candle.type = 'area';
     return s;
+  }
+
+  // TradingView's own chart page in a frame. It can't see MAX's page or the sign-in. It loads
+  // only on request, because TradingView then learns the viewer's IP address and the symbol.
+  function tradingView(i) {
+    const box = el('div');
+    const open = el('button', { class: 'btn-inline max-ask', type: 'button', text: 'Show the TradingView chart' });
+    open.addEventListener('click', () => {
+      const chosen = document.documentElement.dataset.theme;
+      const light = chosen ? chosen === 'light' : matchMedia('(prefers-color-scheme: light)').matches;
+      const options = { autosize: true, width: '100%', height: '100%', symbol: i.tradingview.symbol, interval: 'D', style: '1', theme: light ? 'light' : 'dark', timezone: 'Etc/UTC', allow_symbol_change: false, save_image: false };
+      box.replaceChildren(
+        el('iframe', {
+          class: 'max-tv',
+          title: 'TradingView chart of ' + i.name,
+          sandbox: 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',
+          referrerpolicy: 'no-referrer',
+          src: 'https://www.tradingview-widget.com/embed-widget/advanced-chart/?locale=en#' + encodeURIComponent(JSON.stringify(options)),
+        }),
+        el(
+          'p',
+          { class: 'mut' },
+          el('a', { href: 'https://www.tradingview.com/symbols/' + i.tradingview.symbol.replace(':', '-') + '/', target: '_blank', rel: 'noopener noreferrer', text: i.name + ' chart' }),
+          ' by TradingView. Its prices come from other sources, so they can differ from the ones above. MAX does not use them.' + (i.tradingview.note ? ' ' + i.tradingview.note : ''),
+        ),
+      );
+    });
+    box.append(open, el('p', { class: 'mut', text: 'It has live prices and drawing tools. TradingView will see your IP address and which market you open.' }));
+    return box;
+  }
+
+  // ---------- alerts ----------
+  function alertForm(i, now) {
+    const input = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', required: '', 'aria-label': 'Alert price', placeholder: 'Price in ' + i.currency });
+    const msg = el('p', { class: 'max-msg', role: 'status' });
+    const box = el(
+      'form',
+      { class: 'max-alert' },
+      el('div', { class: 'kicker', text: 'Price alert' }),
+      el('div', { class: 'max-links' }, input, el('button', { class: 'btn-pill', type: 'submit', text: 'Tell me' })),
+      msg,
+    );
+    box.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const level = input.value.trim().replace(/,(?=\d{3}(\D|$))/g, '');
+      if (!/^\d+(\.\d+)?$/.test(level) || !Number(level)) {
+        msg.textContent = 'Type a price such as ' + now + '.';
+        return;
+      }
+      const condition = Number(level) > now ? 'above' : 'below';
+      try {
+        await call('/me/alerts', { symbol: i.symbol, condition, threshold: level });
+        msg.textContent = 'Alert set: you will be told when the price is ' + condition + ' ' + price(level) + ' ' + i.currency + '. MAX has to be running to notice it.';
+        input.value = '';
+      } catch (e) {
+        failed(e, (m) => (msg.textContent = m));
+      }
+    });
+    return box;
+  }
+
+  async function renderAlerts() {
+    window.scrollTo(0, 0);
+    const msg = el('p', { class: 'max-msg', role: 'status' });
+    const alerts = el('div', { class: 'max-list' });
+    const news = el('div', { class: 'max-list' });
+    const ways = el('div');
+    const hook = el('div');
+    const show = (e) => failed(e, (m) => (msg.textContent = m));
+    const id = newView(
+      el('button', { class: 'btn-inline', type: 'button', text: '← All markets', onclick: renderMarkets }),
+      el('h2', { class: 'max-title max-gap', text: 'Alerts' }),
+      el('p', { class: 'mut', text: 'MAX checks prices about once a minute while it is running on this PC. To add an alert, open a market.' }),
+      msg,
+      el('div', { class: 'kicker max-gap', text: 'What happened' }),
+      news,
+      el('div', { class: 'kicker max-gap', text: 'Watching' }),
+      alerts,
+      el('div', { class: 'kicker max-gap', text: 'How to tell you' }),
+      ways,
+      el('div', { class: 'kicker max-gap', text: 'Alerts from TradingView' }),
+      hook,
+    );
+
+    function fillAlerts(items) {
+      alerts.replaceChildren(
+        ...items.filter((a) => a.active).map((a) => {
+          const remove = el('button', { class: 'text-btn', type: 'button', text: 'Delete' });
+          remove.addEventListener('click', async () => {
+            try {
+              await call('/me/alerts/' + a.id, null, 'DELETE');
+              const left = await call('/me/alerts');
+              if (id === viewId) fillAlerts(left);
+            } catch (e) {
+              show(e);
+            }
+          });
+          const state = a.problem ? 'Problem: ' + a.problem : a.checked_at ? 'checked ' + when(a.checked_at) : 'not checked yet';
+          return el('div', { class: 'max-row' }, el('span', { class: 'main' }, el('b', { text: a.symbol + ' ' + a.condition + ' ' + price(a.threshold) }), el('span', { class: 'mut', text: state })), remove);
+        }),
+      );
+      if (!alerts.children.length) alerts.append(el('p', { class: 'mut', text: 'No alerts set.' }));
+    }
+
+    function fillWays(settings) {
+      const mail = el('input', { type: 'checkbox', id: 'max-mail' });
+      mail.checked = settings.email_notifications;
+      mail.addEventListener('change', async () => {
+        try {
+          await call('/me/settings', { email_notifications: mail.checked }, 'PATCH');
+        } catch (e) {
+          mail.checked = !mail.checked;
+          show(e);
+        }
+      });
+      ways.replaceChildren(
+        el('label', { class: 'max-check' }, mail, 'Email me when a price alert fires'),
+        settings.email_ready ? '' : el('p', { class: 'mut', text: 'Email is not set up on this PC yet, so messages are only saved as files in services/analytics/data/outbox.' }),
+      );
+      if (!('Notification' in window)) return;
+      const pop = el('button', { class: 'btn-inline max-ask', type: 'button', text: 'Turn on pop-ups in this browser' });
+      const state = () => {
+        pop.hidden = Notification.permission !== 'default';
+        popNote.textContent = { granted: 'Pop-ups are on while this page is open.', denied: 'Pop-ups are blocked in the browser settings for this page.' }[Notification.permission] || '';
+      };
+      const popNote = el('p', { class: 'mut' });
+      pop.addEventListener('click', async () => {
+        await Notification.requestPermission();
+        state();
+      });
+      state();
+      ways.append(pop, popNote);
+    }
+
+    function fillHook(s, fresh) {
+      const create = el('button', { class: 'btn-inline', type: 'button', text: s.exists ? 'Replace the address' : 'Create an address' });
+      create.addEventListener('click', async () => {
+        if (s.exists && !confirm('The old address will stop working. Continue?')) return;
+        try {
+          const made = await call('/me/tradingview-webhook', {});
+          const state = await call('/me/tradingview-webhook');
+          if (id === viewId) fillHook(state, made);
+        } catch (e) {
+          show(e);
+        }
+      });
+      const remove = el('button', { class: 'btn-inline', type: 'button', text: 'Remove it' });
+      remove.addEventListener('click', async () => {
+        try {
+          await call('/me/tradingview-webhook', null, 'DELETE');
+          if (id === viewId) fillHook(await call('/me/tradingview-webhook'));
+        } catch (e) {
+          show(e);
+        }
+      });
+      const sample = '{"symbol": "{{exchange}}:{{ticker}}", "price": "{{close}}", "time": "{{timenow}}", "interval": "{{interval}}", "message": "My alert"}';
+      hook.replaceChildren(
+        ...[
+          el('p', { class: 'mut', text: 'TradingView can send its own alerts here. They are shown under "What happened"; MAX never calculates with them.' }),
+          !s.public && el('p', { class: 'max-warn', text: 'Not usable yet: TradingView can only reach public internet addresses, and MAX runs only on this PC. docs/TRADINGVIEW.md explains what is needed.' }),
+          fresh && el('p', { class: 'max-msg', text: 'Copy this address now, it is shown only once. Anyone who has it can send you alerts, so keep it private.' }),
+          fresh && el('code', { class: 'max-code', text: fresh.url || '(your public address)' + fresh.path }),
+          fresh && el('p', { class: 'max-msg', text: 'In TradingView, paste it under Notifications → Webhook URL, and use this as the message (no double quotes inside your own text):' }),
+          fresh && el('code', { class: 'max-code', text: sample }),
+          s.exists && el('p', { class: 'mut', text: 'Address created ' + when(s.created_at) + ', ' + (s.last_used_at ? 'last used ' + when(s.last_used_at) : 'never used') + '.' }),
+          el('div', { class: 'max-links' }, create, ...(s.exists ? [remove] : [])),
+        ].filter(Boolean),
+      );
+    }
+
+    try {
+      const [notes, list, settings, address] = await Promise.all([call('/me/notifications'), call('/me/alerts'), call('/me/settings'), call('/me/tradingview-webhook')]);
+      if (id !== viewId) return;
+      news.replaceChildren(
+        ...notes.items.map((n) =>
+          el('div', { class: 'max-news' }, el('b', { text: (n.read ? '' : 'NEW · ') + n.title }), el('span', { class: 'mut', text: n.body }), el('span', { class: 'mut', text: when(n.event_at) }))
+        ),
+      );
+      if (!notes.items.length) news.append(el('p', { class: 'mut', text: 'Nothing yet.' }));
+      fillAlerts(list);
+      fillWays(settings);
+      fillHook(address);
+      if (notes.unread) await call('/me/notifications/read', {});
+      badge(0);
+    } catch (e) {
+      if (id === viewId) show(e);
+    }
+  }
+
+  // ---------- new notifications ----------
+  let unread = 0;
+  let known = null; // ids seen since this page opened; older ones don't pop up again
+  let timer = null;
+
+  function badge(n) {
+    unread = n;
+    $('tb-max').textContent = n ? 'MAX (' + n + ')' : 'MAX';
+  }
+
+  async function poll() {
+    clearTimeout(timer);
+    if (!sessionStorage.getItem(TOKEN)) return badge(0);
+    try {
+      const n = await call('/me/notifications?limit=20', null, 'GET', true);
+      badge(n.unread);
+      if (known && 'Notification' in window && Notification.permission === 'granted') {
+        for (const x of n.items) if (!known.has(x.id)) new Notification(x.title, { body: x.body, tag: x.id });
+      }
+      known = new Set([...(known || []), ...n.items.map((x) => x.id)]);
+    } catch {
+      // MAX may be restarting, or the session has ended: the next click on the tab says so
+    }
+    timer = setTimeout(poll, 30000);
   }
 
   // ---------- assistant ----------
@@ -692,6 +912,7 @@
   async function signOut() {
     await call('/auth/logout', {}).catch(() => {}); // the token is dropped here either way
     sessionStorage.removeItem(TOKEN);
+    badge(0);
     renderSignIn();
   }
 
@@ -744,5 +965,6 @@
   window.addEventListener('resize', () => chart?.resize());
   window.addEventListener('hashchange', followLink);
   window.MaxTab = { show };
+  if (sessionStorage.getItem(TOKEN)) poll();
   followLink();
 })();

@@ -33,6 +33,10 @@ class PriceAlert(Base):
     threshold: Mapped[Decimal] = mapped_column(DecimalString())
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     fired_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    fired_price: Mapped[Decimal | None] = mapped_column(DecimalString(), nullable=True)
+    fired_price_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    problem: Mapped[str | None] = mapped_column(String(300), nullable=True)  # why it can't be watched properly
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 

@@ -42,10 +42,10 @@ Deliverables: `PROJECT_AUDIT.md`, `ARCHITECTURE.md`, this roadmap. No code chang
 - **Not verified live:** Twelve Data (needs the owner's key) and MSX prices (needs the owner's opt-in).
 - **Moved to Phase 12:** financial news articles.
 
-## Phase 4 — TradingView integration
-- Embed TradingView's free widgets, or the licensed Advanced Charts library if Q5 approves it. Document what each option does **not** provide, such as raw data.
-- A webhook receiver Edge Function with a shared secret (TradingView has no request signing, so the secret goes in the payload or URL), an idempotency key, a replay window, a stored alert history, and user notification.
-- **Prerequisite:** Q5.
+## Phase 4 — TradingView integration *(done; real webhook delivery not verified)*
+- Price alerts that fire, notifications, TradingView chart and webhook receiver: [TRADINGVIEW.md](TRADINGVIEW.md).
+- **Q5:** the free chart is used; no licensed library.
+- **Not verified:** an alert sent by TradingView itself (needs a public address) and browser pop-ups.
 
 ## Phase 5 — Quantitative analysis engine (Python) *(done; built before Phase 4)*
 - Methods, API and limits: [ANALYSIS.md](ANALYSIS.md).

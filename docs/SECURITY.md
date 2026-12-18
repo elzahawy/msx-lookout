@@ -14,7 +14,7 @@ Scope: the MAX service (`services/analytics/`), which runs locally on the owner'
 | Account enumeration | Registration, reset and resend give the same response whether or not the email exists. A wrong password and an unknown email give the same error with the same timing (dummy hash). An existing owner is emailed when someone tries to re-register their address. |
 | Brute force | Per-IP rate limit on auth endpoints (default 20/min). Account lock after 10 failures (default 15 min). |
 | MFA | TOTP (RFC 6238, 30 s, ±1 step drift). The secret is encrypted at rest. A code is accepted at most once (stored last time-step). 8 single-use recovery codes, hashed. Disabling needs password + code. |
-| Sessions | 256-bit random bearer token (`Authorization: Bearer`). Only its SHA-256 is stored. Idle timeout 12 h, absolute 7 days. Users can list and revoke sessions, or "sign out everywhere". No cookies, so no CSRF exposure. |
+| Sessions | 256-bit random bearer token (`Authorization: Bearer`). Only its SHA-256 is stored. Idle timeout 12 h, absolute 7 days. Users can list and revoke sessions, or "sign out everywhere". No cookies, so no CSRF exposure. Automatic checks by an open page don't extend the idle timeout. |
 
 ## 2. Authorization
 
@@ -38,6 +38,8 @@ Scope: the MAX service (`services/analytics/`), which runs locally on the owner'
   - `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`
   - `Cache-Control: no-store` on the API
   - HSTS in production
+- The only site that may be framed is TradingView's chart (`frame-src`). None of its code runs on MAX's page.
+- A request is answered only after its changes are saved.
 - CORS is off unless origins are configured explicitly.
 - **TLS:** locally the service listens on `127.0.0.1` over HTTP. Any non-local deployment must sit behind HTTPS (see the Phase 14 deployment docs). Production config turns on HSTS.
 
@@ -77,7 +79,7 @@ Each row has a time, user, actor, IP and request ID. Admins read it at `GET /api
 
 ## 7. Webhooks
 
-TradingView alerts will be accepted through per-user secret URLs with replay protection and idempotency; this arrives in Phase 4 and its details will be added here.
+TradingView alerts arrive at a secret address per user. Only its SHA-256 is stored, and the secret part is hidden in the access log. Messages must be JSON of at most 4 KB with a time within 5 minutes of now; repeats are ignored and each user is limited to 60 a minute. The content is shown as text and is never used as a price. See [TRADINGVIEW.md](TRADINGVIEW.md).
 
 ## 8. Reporting a problem
 

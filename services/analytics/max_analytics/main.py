@@ -29,6 +29,7 @@ from .middleware import RequestContextMiddleware
 from .migrate import upgrade_to_head
 from .security.crypto import FieldCipher
 from .security.ratelimit import RateLimiter
+from .services.alerts import AlertWatcher
 from .services.email import Mailer, make_mailer
 from .web import install_web, script_hashes
 
@@ -57,13 +58,18 @@ def create_app(
 
     market = MarketDataService(database, build_providers(settings) if providers is None else providers)
     scheduler = MarketScheduler(market, settings.scheduler_interval_seconds)
+    mailer = mailer or make_mailer(settings)
+    watcher = AlertWatcher(market, mailer, settings.alerts_interval_seconds)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if settings.scheduler_enabled:
             scheduler.start()
+        if settings.alerts_enabled:
+            watcher.start()
         yield
         scheduler.stop()
+        watcher.stop()
 
     app = FastAPI(
         title="MAX analytics",
@@ -78,7 +84,8 @@ def create_app(
     app.state.market = market
     app.state.assistant = Assistant(market, llm or build_llm(settings), settings.ai_questions_per_day)
     app.state.cipher = FieldCipher(settings.resolved_secret_key())
-    app.state.mailer = mailer or make_mailer(settings)
+    app.state.mailer = mailer
+    app.state.alert_watcher = watcher
     app.state.rate_limiter = RateLimiter()
 
     if settings.cors_origin_list:

@@ -45,7 +45,7 @@ Status key: **Mitigated** (control in place and tested) · **Partial** (control 
 | T12 | Info disclosure | Secrets committed to Git | `.gitignore` for `.env`/`data/`; `detect-secrets` in CI | Mitigated |
 | T13 | DoS | Request floods / huge bodies | Global and auth rate limits; 1 MB body cap | Mitigated (single process) |
 | T14 | Repudiation | User denies an action | Append-only audit log with request IDs | Mitigated |
-| T15 | Tampering | Forged webhook alerts / replays | Per-user secret URL, timestamp window, idempotency keys (Phase 4) | Open: Phase 4 |
+| T15 | Tampering | Forged webhook alerts / replays | Per-user secret URL (hashed, hidden in logs), 5-minute window, repeats ignored, rate limit; content is only displayed | Mitigated; anyone who obtains the address can send fake alerts until it is replaced |
 | T16 | Tampering | Malicious or wrong market data from a provider | Validation, source and timestamp on every record, invalid bars rejected, stale data flagged, wrong-instrument answers refused | Mitigated; a plausible but wrong price from a source is still possible |
 | T17 | Tampering | LLM invents prices or indicator values | The model gets its figures from read-only lookups; every number in an answer is compared with them and unmatched ones are flagged | Partly mitigated: a real number used in the wrong place isn't caught |
 | T17a | Tampering | Instructions hidden in announcements, notes or questions steer the assistant | All its tools are read-only and limited to the signed-in user; outside text arrives only as data; answers are shown as plain text without links | Mitigated for actions; misleading wording is still possible |

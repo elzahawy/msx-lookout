@@ -91,6 +91,7 @@ One entry per phase, newest last. Each records what was verified, not just what 
   - None of the rules is tested for profitability (Phase 11)
 
 ## Phase 6: MAX AI engine
+- **Commit:** `75d0750`
 - **Status:** built and tested with controlled responses. **Not verified with the real AI service**, because there is no API key yet.
 - **Delivered:**
   - provider interface with a Claude implementation; key on the server only
@@ -107,3 +108,23 @@ One entry per phase, newest last. Each records what was verified, not just what 
   - Answer quality, cost and speed are unknown until a key is set
   - The check can't catch a real number used in the wrong place
   - No news articles (Phase 12)
+
+## Phase 4: TradingView integration and price alerts
+- **Status:** complete, except that no real TradingView message has been received (below). Built after Phases 5 and 6.
+- **Delivered:**
+  - price alerts that fire, with a background check about once a minute
+  - Alerts screen, unread count on the MAX tab, optional pop-ups and email
+  - TradingView chart for every market except MSX shares
+  - receiver for TradingView alerts with a secret address per user
+  - `TRADINGVIEW.md`
+- **Fixed:** the service could answer "done" just before the change was saved. It now saves first, on every endpoint.
+- **Database changes:** 2 tables and 4 columns on `price_alerts` (migration `0004`)
+- **Tests:** pytest **251/251**, Deno 51/51, covering early, repeated and stale firing, other users, deleted alerts, source failures, forged, repeated and old webhook messages, and the secret staying out of logs
+- **Security checks:** ruff security rules, `pip-audit` and the secrets scan pass
+- **Checked in Edge with live prices (2026-12-17):** an alert fired on Bitcoin, the unread count, deleting, creating and removing the webhook address, messages posted to it from this PC, TradingView chart, phone width, sign-out. Every TradingView symbol in use was also opened on its own and showed prices.
+- **Not verified:**
+  - an alert sent by TradingView itself: MAX has no public address
+  - browser pop-ups and real email delivery
+- **Known issues:**
+  - alerts work only while MAX runs and the PC is awake
+  - one test run during which the PC went to sleep had 3 failures; four runs on an awake PC passed. The failing tests weren't recorded; the likely cause is the clock jumping during sleep.

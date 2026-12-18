@@ -22,7 +22,7 @@ class RoleIn(BaseModel):
 
 
 @router.get("/users")
-def users(_: User = Depends(require_admin), db: Session = Depends(get_db)):
+def users(_: User = Depends(require_admin), db: Session = Depends(get_db, scope="function")):
     return [user_view(u) for u in db.scalars(select(User).order_by(User.created_at))]
 
 
@@ -40,7 +40,7 @@ def set_role(
 @router.get("/audit")
 def audit_log(
     _: User = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     limit: int = Query(default=100, ge=1, le=1000),
     before_id: int | None = Query(default=None, ge=1),
     event: str | None = Query(default=None, max_length=64),

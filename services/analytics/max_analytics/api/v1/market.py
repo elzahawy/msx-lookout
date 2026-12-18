@@ -13,6 +13,7 @@ from ...deps import get_db, get_meta, get_user, require_admin
 from ...errors import AppError
 from ...market.service import MarketDataService
 from ...market.sessions import SESSIONS
+from ...market.tradingview import chart_for
 from ...market.views import iso, num, price_view
 from ...models import Candle, CorporateAction, IngestionRun, Instrument, User
 from ...quant.analysis import analyse_symbol
@@ -49,6 +50,7 @@ def instrument_view(i: Instrument, m: MarketDataService) -> dict:
         "source": i.provider,
         "source_problem": m.source_problem(i.provider),
         "note": i.note,
+        "tradingview": chart_for(i),
         "market_open": SESSIONS[i.session].is_open(m.now()),
     }
 
@@ -100,7 +102,7 @@ def sources(m: MarketDataService = Depends(get_market)):
 def instruments(
     q: str | None = Query(default=None, max_length=60),
     asset_class: str | None = Query(default=None, max_length=16),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     m: MarketDataService = Depends(get_market),
 ):
     query = select(Instrument).where(Instrument.active).order_by(Instrument.symbol)
@@ -164,7 +166,7 @@ def analysis(
 def announcements(
     symbol: str | None = Query(default=None, max_length=40),
     limit: int = Query(default=50, ge=1, le=200),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     m: MarketDataService = Depends(get_market),
 ):
     q = (
@@ -200,7 +202,7 @@ class IngestIn(BaseModel):
 def ingest(
     body: IngestIn,
     admin: User = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     meta: RequestMeta = Depends(get_meta),
     m: MarketDataService = Depends(get_market),
 ):
@@ -212,7 +214,7 @@ def ingest(
 @router.get("/ingestion-runs")
 def ingestion_runs(
     _: User = Depends(require_admin),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     status: str | None = Query(default=None, max_length=12),
     limit: int = Query(default=50, ge=1, le=500),
 ):

@@ -219,7 +219,7 @@ class AuthService:
         return self._new_session(user, meta)
 
     # ---- sessions ----------------------------------------------------------------------
-    def authenticate(self, token: str) -> tuple[User, AuthSession] | None:
+    def authenticate(self, token: str, extend: bool = True) -> tuple[User, AuthSession] | None:
         sess = self.db.scalar(select(AuthSession).where(AuthSession.token_hash == hash_token(token)))
         now = utcnow()
         if sess is None or sess.revoked_at is not None or sess.expires_at <= now:
@@ -231,7 +231,7 @@ class AuthService:
         if user is None or not user.is_active:
             return None
         # throttle writes: refresh last_seen at most once a minute
-        if now - sess.last_seen_at > timedelta(minutes=1):
+        if extend and now - sess.last_seen_at > timedelta(minutes=1):
             sess.last_seen_at = now
         return user, sess
 

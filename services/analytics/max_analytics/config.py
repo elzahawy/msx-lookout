@@ -77,6 +77,12 @@ class Settings(BaseSettings):
     ai_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     ai_questions_per_day: int = Field(default=50, ge=1)  # per user
 
+    # Price alerts are checked while MAX runs. Only symbols with an active alert are fetched.
+    alerts_enabled: bool = True
+    alerts_interval_seconds: int = Field(default=60, ge=15)
+    # Public https address that forwards to this service, needed for TradingView webhooks
+    webhook_public_url: str | None = None
+
     # Background updates (prices, company announcements)
     scheduler_enabled: bool = False
     scheduler_interval_seconds: int = Field(default=300, ge=30)

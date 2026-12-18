@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from ...deps import get_db, get_meta, get_user
+from ...errors import AppError
+from ...market.views import iso, num
 from ...models import PriceAlert, User, UserSettings, WatchlistItem
 from ...services.audit import RequestMeta
-from ...services.user_data import UserDataService
+from ...services.user_data import UserDataService, normalize_symbol
 
 router = APIRouter(prefix="/me", tags=["me"])
 
 
-def svc(db: Session = Depends(get_db), user: User = Depends(get_user), meta: RequestMeta = Depends(get_meta)):
+def svc(
+    db: Session = Depends(get_db, scope="function"),
+    user: User = Depends(get_user),
+    meta: RequestMeta = Depends(get_meta),
+):
     return UserDataService(db, user, meta)
 
 
@@ -60,18 +66,25 @@ def alert_view(a: PriceAlert) -> dict:
         "id": a.id,
         "symbol": a.symbol,
         "condition": a.condition,
-        "threshold": str(a.threshold),
+        "threshold": num(a.threshold),
         "active": a.active,
-        "fired_at": a.fired_at.isoformat() if a.fired_at else None,
+        "created_at": iso(a.created_at),
+        "fired_at": iso(a.fired_at),
+        "fired_price": num(a.fired_price),
+        "fired_price_at": iso(a.fired_price_at),
+        "checked_at": iso(a.checked_at),
+        "problem": a.problem,
     }
 
 
-def settings_view(s: UserSettings) -> dict:
+def settings_view(s: UserSettings, request: Request) -> dict:
     return {
         "display_name": s.display_name,
         "base_currency": s.base_currency,
         "timezone": s.timezone,
         "email_notifications": s.email_notifications,
+        # false: emails are only saved as files on this PC
+        "email_ready": request.app.state.settings.email_backend == "smtp",
     }
 
 
@@ -81,13 +94,13 @@ def me(user: User = Depends(get_user)):
 
 
 @router.get("/settings")
-def get_settings(s: UserDataService = Depends(svc)):
-    return settings_view(s.get_settings())
+def get_settings(request: Request, s: UserDataService = Depends(svc)):
+    return settings_view(s.get_settings(), request)
 
 
 @router.patch("/settings")
-def patch_settings(body: SettingsIn, s: UserDataService = Depends(svc)):
-    return settings_view(s.update_settings(body.model_dump(exclude_unset=True)))
+def patch_settings(body: SettingsIn, request: Request, s: UserDataService = Depends(svc)):
+    return settings_view(s.update_settings(body.model_dump(exclude_unset=True)), request)
 
 
 @router.get("/watchlist")
@@ -112,7 +125,12 @@ def list_alerts(s: UserDataService = Depends(svc)):
 
 
 @router.post("/alerts", status_code=201)
-def add_alert(body: AlertIn, s: UserDataService = Depends(svc)):
+def add_alert(body: AlertIn, request: Request, s: UserDataService = Depends(svc)):
+    market = request.app.state.market
+    inst = market.instrument(s.db, normalize_symbol(body.symbol))
+    if reason := market.source_problem(inst.provider):
+        # an alert that can never fire would only give false confidence
+        raise AppError(409, "no_prices", f"MAX has no prices for {inst.name}, so it can't watch it: {reason}")
     return alert_view(s.add_alert(body.symbol, body.condition, body.threshold))
 
 

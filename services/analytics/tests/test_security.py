@@ -121,3 +121,18 @@ def test_password_hashes_are_argon2id(h):
         user = s.scalar(select(User).where(User.email == A))
     assert user.password_hash.startswith("$argon2id$")
     assert PASSWORD not in user.password_hash
+
+
+def test_success_is_only_reported_after_saving(h, monkeypatch):
+    """The answer must wait for the commit: otherwise a failed save looks like a success, and
+    a page that reloads at once still sees the old data."""
+    from sqlalchemy.orm import Session
+
+    who = h.user("alice@example.com")
+
+    def broken(_self):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(Session, "commit", broken)
+    r = h.client.post("/api/v1/me/watchlist", headers=who, json={"symbol": "MSX:BKMB"})
+    assert r.status_code == 500

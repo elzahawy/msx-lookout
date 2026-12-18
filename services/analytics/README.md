@@ -32,7 +32,8 @@ copy .env.example .env
 |---|---|
 | Health | `GET /api/v1/health`, `GET /api/v1/ready` |
 | Auth | `POST /auth/register`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/login`, `/auth/login/mfa`, `/auth/logout`, `/auth/logout-all`, `/auth/password/forgot`, `/auth/password/reset`, `/auth/password/change`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable`; `GET/DELETE /auth/sessions` |
-| Me | `GET /me`; `GET/PATCH /me/settings`; `GET/POST/DELETE /me/watchlist`; `GET/POST/DELETE /me/alerts` |
+| Me | `GET /me`; `GET/PATCH /me/settings`; `GET/POST/DELETE /me/watchlist`; `GET/POST/DELETE /me/alerts`; `GET /me/notifications`, `POST /me/notifications/read`; `GET/POST/DELETE /me/tradingview-webhook` |
+| Webhook | `POST /webhooks/tradingview/{secret}`. See [TRADINGVIEW.md](../../docs/TRADINGVIEW.md) |
 | Market | `GET /market/sources`, `/instruments`, `/candles`, `/price`, `/analysis`, `/announcements`; admin: `POST /market/ingest`, `GET /market/ingestion-runs`. See [MARKET_DATA.md](../../docs/MARKET_DATA.md) |
 | Assistant | `GET /assistant/status`, `POST /assistant/ask`, `GET/DELETE /assistant/conversations`, `GET/POST/DELETE /journal`. See [ASSISTANT.md](../../docs/ASSISTANT.md) |
 | Admin | `GET /admin/users`, `PATCH /admin/users/{id}/role`, `GET /admin/audit` |

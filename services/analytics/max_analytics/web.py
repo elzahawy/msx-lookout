@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, Response
 
 from .errors import AppError
 
+TRADINGVIEW = "https://www.tradingview-widget.com"  # the only site whose pages may be framed
 NO_CACHE = {"Cache-Control": "no-cache"}  # always pick up edits; unchanged files aren't re-sent
 
 
@@ -41,6 +42,7 @@ def page_csp(html: str) -> str:
             "font-src 'self' https://fonts.gstatic.com",
             "img-src 'self' data: blob:",
             " ".join(("connect-src 'self'", *backend)),
+            f"frame-src {TRADINGVIEW}",
             "object-src 'none'",
             "base-uri 'none'",
             "form-action 'self'",
